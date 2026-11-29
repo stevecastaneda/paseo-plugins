@@ -10,7 +10,7 @@ export const questionSettings = defineSettings({
 });
 
 // What an answer sent to an agent in the middle of a turn does: wait for the
-// turn to end, or go out right away.
+// turn to end, or go out right away. Right away matches Paseo's own default send.
 export const WHEN_WORKING = ["queue", "now"] as const;
 export type WhenWorking = (typeof WHEN_WORKING)[number];
 
@@ -18,7 +18,7 @@ export const answerSettings = defineSettings({
   id: "answers",
   scope: "host",
   version: 1,
-  schema: z.object({ whenWorking: z.enum(WHEN_WORKING).default("queue") }),
+  schema: z.object({ whenWorking: z.enum(WHEN_WORKING).default("now") }),
 });
 
 export const LANGUAGE_PREFERENCES = ["system", "en", "ko", "zh-CN"] as const;

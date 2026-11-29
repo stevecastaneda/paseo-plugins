@@ -319,16 +319,16 @@ test("a message carries the reference and the user's answer, never an agent's wo
 
 const from = (state: unknown) => whenWorkingFrom({ read: async () => state } as never)();
 
-test("answers wait unless the setting says otherwise", async () => {
+test("answers go out right away unless the setting says to wait", async () => {
   assert.equal(await from({ status: "ready", values: { whenWorking: "now" } }), "now");
   assert.equal(await from({ status: "ready", values: { whenWorking: "queue" } }), "queue");
-  assert.equal(await from({ status: "invalid" }), "queue");
+  assert.equal(await from({ status: "invalid" }), "now");
   assert.equal(
     await whenWorkingFrom({
       read: async () => {
         throw new Error("gone");
       },
     } as never)(),
-    "queue",
+    "now",
   );
 });

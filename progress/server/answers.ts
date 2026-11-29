@@ -235,10 +235,10 @@ export function withAnswers(dashboard: Dashboard, at: DashboardAt, queue?: Answe
 
 type Settings = Pick<PluginSettings<(typeof answerSettings)["schema"]>, "read">;
 
-// Waiting is the default, also when the settings can't be read.
+// Sending right away is the default, also when the settings can't be read.
 export function whenWorkingFrom(settings: Settings): () => Promise<"queue" | "now"> {
   return async () => {
     const state = await settings.read().catch(() => null);
-    return state?.status === "ready" ? state.values.whenWorking : "queue";
+    return state?.status === "ready" ? state.values.whenWorking : "now";
   };
 }
