@@ -189,6 +189,11 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 
 ## Changelog
 
+### 1.20.1
+
+- [Fixed] **Stuck items show in full.** A short stuck item in the pill's popover no longer fades out as if more text were hidden below it.
+- [Fixed] **The message box gets focus back.** On desktop, closing the pill's popover puts the cursor back in the message box instead of on the pill.
+
 ### 1.20.0
 
 - [New] **Spanish.** Progress now comes in Spanish. Pick Español under Display in Progress settings, or let it follow each device's language.
