@@ -151,7 +151,8 @@ export const messages: ProgressMessages = {
     "Los agentes eligen qué archivos aparecen aquí. Un repositorio que lean podría engañarlos para que incluyan archivos privados, como claves SSH. Envía este mensaje al agente para que guarde los archivos donde Progress pueda mostrarlos:",
   copyPromptLabel: "Copiar mensaje",
   copiedPrompt: "Mensaje copiado. Pégalo en el chat del agente.",
-  savePrompt: "Progress solo muestra archivos dentro de este worktree. De ahora en adelante, guarda aquí las capturas y los informes que prepares para Progress.",
+  savePrompt:
+    "Progress solo muestra archivos dentro de este worktree. De ahora en adelante, guarda aquí las capturas y los informes que prepares para Progress.",
   openInTab: (title: string) => `Abrir ${title} en una pestaña`,
   localHistory: "El historial de ejecuciones se guarda en este equipo.",
   historyStopped: "Las ejecuciones se guardarán en este equipo. Los archivos ya guardados seguirán en el repositorio.",
@@ -194,7 +195,8 @@ export const messages: ProgressMessages = {
   questionMode: "Cuando un agente te hace una pregunta",
   display: "Vista",
   language: "Idioma",
-  languageHint: "Se aplica a todos los clientes conectados a este host de Paseo. «Sistema» sigue el idioma del dispositivo, independientemente del idioma de Paseo.",
+  languageHint:
+    "Se aplica a todos los clientes conectados a este host de Paseo. «Sistema» sigue el idioma del dispositivo, independientemente del idioma de Paseo.",
   systemLanguage: "Sistema",
   readProgressError: (error: string) => `No se pudo leer el progreso: ${error}`,
   savedOutside: ["El progreso se guarda fuera del repositorio, en ", ", así que Git no lo detecta."],
