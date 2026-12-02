@@ -83,6 +83,18 @@ function directory(type) {
 }
 
 // Execute the real client contribution with only the host boundary mocked.
+// Plugin code reads the system locale through Intl. Pin its default to en-US so the
+// tests don't depend on the language of the machine that runs them.
+const englishIntl = {
+  ...Object.fromEntries(Object.getOwnPropertyNames(Intl).map((name) => [name, Intl[name]])),
+  DateTimeFormat: Object.assign(
+    function DateTimeFormat(locales, options) {
+      return new Intl.DateTimeFormat(locales ?? "en-US", options);
+    },
+    { supportedLocalesOf: Intl.DateTimeFormat.supportedLocalesOf },
+  ),
+};
+
 export function clientHarness(pluginDirectory, modules = {}) {
   rejectAccessibilityState(pluginDirectory);
   const require = createRequire(resolve(pluginDirectory, "package.json"));
@@ -142,6 +154,7 @@ export function clientHarness(pluginDirectory, modules = {}) {
     vm.runInNewContext(`(function(require,module,exports){${source}\n})`, {
       console,
       Date,
+      Intl: englishIntl,
       setTimeout: timer,
       setInterval: (callback, delay) => timer(callback, delay, true),
       clearTimeout: (id) => timers.delete(id),
