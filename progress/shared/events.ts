@@ -6,8 +6,6 @@ import { workspaceIdSchema } from "./workspace.ts";
 // dashboard reducer reads them. `v` lets later versions change a shape without
 // misreading old files. Which folder holds it is set up per repo.
 export const PROGRESS_FILE_NAME = "progress.jsonl";
-// Present once someone has opened the Progress panel for this worktree.
-export const PANEL_OPENED_NAME = "progress-panel-opened";
 export const EVENT_VERSION = 1;
 
 export const TICKET_STATUSES = ["not_started", "working", "blocked", "done", "skipped"] as const;

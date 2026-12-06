@@ -1,6 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { AnswerQueue, RETRY_MS, whenWorkingFrom } from "./server/answers";
-import { handleGetAttention, handleGetDashboard, handleListFolders, handleMarkPanelOpened, handleSetHistoryFolder } from "./server/dashboard";
+import { handleGetAttention, handleGetDashboard, handleListFolders, handleSetHistoryFolder } from "./server/dashboard";
 import { handleInstallLauncher, handleLauncherStatus } from "./server/launcher";
 import { handleCanOpenOnHost, handleOpenDeliverable, handlePreviewDeliverable, handleReadDeliverablePiece } from "./server/open";
 import { mirrorQuestionMode } from "./server/question-mode";
@@ -21,7 +21,6 @@ import {
   installSkill,
   listFolders,
   readSkill,
-  markPanelOpened,
   openDeliverable,
   previewDeliverable,
   readDeliverablePiece,
@@ -48,7 +47,6 @@ export default function contribute(server: PluginServerContext) {
   server.addHook("agent.archive.after", ({ agent }) => answers.agentGone(agent.id));
   const retry = setInterval(() => void answers.retry().catch(() => {}), RETRY_MS);
   server.handle(getAttention, handleGetAttention);
-  server.handle(markPanelOpened, handleMarkPanelOpened);
   server.handle(getLauncherStatus, handleLauncherStatus);
   server.handle(installLauncher, handleInstallLauncher);
   server.handle(openDeliverable, handleOpenDeliverable);

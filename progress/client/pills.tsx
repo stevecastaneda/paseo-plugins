@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 import { type AttentionResult, getAttention } from "../shared/rpc";
 import { isIdle, type Pill, pillFor } from "./pill-state";
 import { observeDirectory, type PaseoAgentUpdate, type PaseoWorkspaceUpdate } from "./directory";
-import { onPanelOpened } from "./panel-opened";
+import { isPanelShowing, onPanelVisibility } from "./panel-visibility";
 import { IconSwap } from "./motion";
 import { Spinner } from "./spinner";
 import { messagesFor, resolveLocale } from "./i18n";
@@ -32,18 +32,18 @@ function directoryOf(workspace: Workspace): string {
 // to show; pill-state.ts decides what. Questions or something stuck open a
 // popover with the questions, their Copy buttons and a way into the panel.
 // The other pills open the panel. Paseo can't open a panel without switching
-// to its workspace, so the first-run pill is a nudge in that workspace rather
-// than opening the panel on its own.
+// to its workspace, so the pill is a way in rather than opening the panel on
+// its own.
 export function contributePills(client: PluginClientContext) {
   const workspaces = new Map<string, string>();
   // The last report per workspace; pillFor turns it into what the pill shows.
   const reports = new Map<string, AttentionResult>();
   const running = new Set<string>();
   let locale = resolveLocale("system");
-  const phone = Platform.OS !== "web";
-  const pillOf = (workspaceId: string) => pillFor(reports.get(workspaceId), { phone, running: running.has(workspaceId) }, messagesFor(locale));
-  // Bumped on each report so a poll that was already in flight can't bring the pill back.
-  let openedReports = 0;
+  // Only web can tell when a panel is out of sight (see panel-visibility.ts).
+  const web = Platform.OS === "web";
+  const pillOf = (workspaceId: string) =>
+    pillFor(reports.get(workspaceId), { panelShowing: web && isPanelShowing(workspaceId), running: running.has(workspaceId) }, messagesFor(locale));
   const listeners = new Set<() => void>();
   const pills = new Map<string, { workspaceId: string; label: string; title: string; mode: Pill["mode"]; pill: PluginButtonRegistration }>();
   const pending = new Set<string>();
@@ -171,12 +171,10 @@ export function contributePills(client: PluginClientContext) {
     if (stopped || !directory || pending.has(workspaceId)) return;
     pending.add(workspaceId);
     checkedAt.set(workspaceId, Date.now());
-    const reportsBefore = openedReports;
     try {
       const result = await client.rpc(getAttention, { workspaceId, workspaceDirectory: directory });
       if (stopped || workspaces.get(workspaceId) !== directory) return;
-      // The panel was opened while this poll was in flight: its answer is already out of date.
-      setReport(workspaceId, openedReports === reportsBefore ? result : { ...result, panelOpened: true });
+      setReport(workspaceId, result);
       if (isIdle(result)) idleWait.set(workspaceId, IDLE_POLL_EVERY - 1);
       else idleWait.delete(workspaceId);
       publish();
@@ -258,10 +256,8 @@ export function contributePills(client: PluginClientContext) {
       publish();
     },
   });
-  const stopOpened = onPanelOpened((workspaceId) => {
-    openedReports++;
-    const report = reports.get(workspaceId);
-    if (report) setReport(workspaceId, { ...report, panelOpened: true });
+  const stopVisibility = onPanelVisibility(() => {
+    redrawIcons();
     publish();
   });
   timer = setTimeout(sync, PILL_POLL_MS);
@@ -270,7 +266,7 @@ export function contributePills(client: PluginClientContext) {
     stopped = true;
     stopWorkspaces();
     stopAgents();
-    stopOpened();
+    stopVisibility();
     if (timer) clearTimeout(timer);
     for (const { pill } of pills.values()) pill.remove();
     pills.clear();

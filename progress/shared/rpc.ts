@@ -4,7 +4,6 @@ import { answerSchema, type SendResult } from "./answers.ts";
 import type { Dashboard } from "./dashboard.ts";
 import type { WhatsNew } from "./whats-new.ts";
 
-// `panelOpened`: the Progress panel has been opened for this worktree before.
 // `root`: the worktree root the file was read from, which stored paths are
 // relative to. It can sit above the workspace directory.
 // `file`: where the progress file is, for people. `savedTo`: the repo folder
@@ -14,7 +13,6 @@ import type { WhatsNew } from "./whats-new.ts";
 export type DashboardResult = {
   configured: boolean;
   dashboard: Dashboard;
-  panelOpened: boolean;
   file: string;
   savedTo: string | null;
   inRepo: boolean;
@@ -34,7 +32,7 @@ export const getDashboard = defineRpc({
 });
 
 export type RunState = "closed" | "ticketsLeft" | "ticketsSettled";
-export type AttentionResult = { configured: boolean; questions: number; stuck: number; run: RunState; panelOpened: boolean };
+export type AttentionResult = { configured: boolean; questions: number; stuck: number; run: RunState };
 
 export const getAttention = defineRpc({
   name: "progress.attention",
@@ -65,16 +63,6 @@ export const sendAnswer = defineRpc({
 export const cancelAnswer = defineRpc({
   name: "progress.answer.cancel",
   input: answerTarget,
-  output: z.object({}),
-});
-
-// Records that the Progress panel was opened, so the "Progress" pill goes away for good.
-export const markPanelOpened = defineRpc({
-  name: "progress.panel.opened",
-  input: z.object({
-    workspaceId: z.string().min(1),
-    workspaceDirectory: z.string().min(1),
-  }),
   output: z.object({}),
 });
 
