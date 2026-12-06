@@ -72,6 +72,11 @@ test("an agent that isn't working gets the answer at once, and only once", async
   assert.deepEqual(await Promise.all([queue.send(target, { choice: "B" }), queue.send(target, { choice: "B" })]), ["sent", "sent"]);
   assert.deepEqual(s.sends, [{ id: "a1", text: "Q1 B", options: { activeTurnBehavior: "steer" } }]);
   assert.deepEqual(await s.given(queue), ["sent"]);
+  const at = { root: s.directory, workspace: null };
+  assert.equal((await readProgress(at)).dashboard.questions.open[0].answer, undefined, "delivery alone records no answer");
+  await s.run("question", "answer", "Q1", "B", "--words", "Leave the spacing");
+  const { dashboard } = withAnswers((await readProgress(at)).dashboard, at, queue);
+  assert.equal(dashboard.questions.answered[0].answer?.source, "agent-recorded", "matching a delivery does not authenticate the record");
 });
 
 test("a working agent gets its answers as one message when its turn ends", async (t) => {

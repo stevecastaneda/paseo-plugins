@@ -418,11 +418,12 @@ const commands: Record<string, Command> = {
     },
   },
   "question answer": {
-    usage: `question answer <id> <choice> [--words "<what the user said>"]`,
-    summary: "Record the user's answer. Choice is an option letter or the user's own short answer.",
+    usage: `question answer <id> <choice> [--words "<reply text>"]`,
+    summary: "After the user replies in chat, record the option letter or short answer. This agent-recorded history is not proof of user consent.",
     options: { words: { type: "string" } },
     run({ positionals, values, state }) {
       const question = existingQuestion(state, positionals[0]);
+      if (question.answer) throw new UsageError(`${question.id} already has a recorded answer; it can't be replaced.`);
       let choice = required(positionals[1], "choice");
       const letters = question.options.map((option) => option.letter);
       if (/^[A-Za-z]$/.test(choice)) {
@@ -430,21 +431,16 @@ const commands: Record<string, Command> = {
         if (letters.length && !letters.includes(choice)) throw new UsageError(`${question.id} has options ${letters.join(", ")}, not ${choice}.`);
       }
       const asRecommended = choice.toLowerCase() === question.recommended.toLowerCase();
-      const built = question.state === "building";
-      const next = !built
-        ? "Build it now."
-        : asRecommended
-          ? "Carry on with it."
-          : `Undo the work built on your recommendation and build ${choice} before anything else.`;
       return {
         event: {
           type: "question.answer",
+          source: "agent-recorded",
           id: question.id,
           choice,
           words: stringOption(values.words),
-          changedCourse: built && !asRecommended ? true : undefined,
+          changedCourse: question.state === "building" && !asRecommended ? true : undefined,
         },
-        message: `Answered ${question.id}: ${choice}${asRecommended ? " (as you recommended)" : ` (not your recommendation, ${question.recommended})`}. ${next}`,
+        message: `Agent-recorded answer for ${question.id}: ${choice}`,
       };
     },
   },

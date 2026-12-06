@@ -83,8 +83,8 @@ export interface Question {
   askedAt: string;
   // The user's answer from the dashboard, while the agent hasn't recorded one. Only in what the panel gets.
   given?: GivenAnswer;
-  // `changedCourse`: the agent had built another option and changed course.
-  answer?: { choice: string; words?: string; changedCourse?: boolean; at: string };
+  // CLI/tool history only, independent of dashboard delivery. Neither choice nor words proves consent.
+  answer?: { source: "agent-recorded"; choice: string; words?: string; changedCourse?: boolean; at: string };
 }
 
 export interface Deliverable {
@@ -357,7 +357,7 @@ export function reduceProgress(
       case "question.answer": {
         const question = questions.get(event.id);
         if (!question) issues.push({ line, reason: `unknown question ${event.id}` });
-        else question.answer = { choice: event.choice, words: event.words, changedCourse: event.changedCourse, at: event.ts };
+        else question.answer = { source: event.source, choice: event.choice, words: event.words, changedCourse: event.changedCourse, at: event.ts };
         break;
       }
       case "question.update": {

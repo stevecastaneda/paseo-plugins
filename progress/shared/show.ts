@@ -67,7 +67,7 @@ export function dashboardText(dashboard: Dashboard, nowMs: number): string {
     }
   }
   if (dashboard.questions.answered.length) {
-    lines.push("", "Answered");
+    lines.push("", "Agent-recorded answers (not proof of user consent)");
     for (const question of dashboard.questions.answered) {
       lines.push(`  ${question.id} (${question.title}): ${question.answer!.choice}${question.answer!.changedCourse ? " (changed course)" : ""}`);
     }

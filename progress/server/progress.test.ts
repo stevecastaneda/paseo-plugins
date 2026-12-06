@@ -1040,9 +1040,9 @@ test("questions carry the agent's recommendation and wait for the answer, then a
   assert.match((await w.run("question", "proceed", "Q1")).text, /Unknown command/, "there's no going ahead without the answer");
 
   w.at(20);
-  assert.equal((await w.run("question", "answer", "q1", "b", "--words", "Leave it alone.")).text, "Answered Q1: B (not your recommendation, A). Build it now.");
+  assert.equal((await w.run("question", "answer", "q1", "b", "--words", "Leave it alone.")).text, "Agent-recorded answer for Q1: B");
   w.at(21);
-  assert.equal((await w.run("question", "answer", "Q2", "Looks right")).text, "Answered Q2: Looks right (as you recommended). Build it now.");
+  assert.equal((await w.run("question", "answer", "Q2", "Looks right")).text, "Agent-recorded answer for Q2: Looks right");
   ({ dashboard } = await w.dashboard());
   assert.deepEqual(dashboard.questions.open, []);
   assert.deepEqual(
@@ -1050,7 +1050,7 @@ test("questions carry the agent's recommendation and wait for the answer, then a
     ["Q2", "Q1"],
     "most recent answer first",
   );
-  assert.deepEqual(dashboard.questions.answered[1].answer, { choice: "B", words: "Leave it alone.", changedCourse: undefined, at: minutes(20).toISOString() });
+  assert.deepEqual(dashboard.questions.answered[1].answer, { source: "agent-recorded", choice: "B", words: "Leave it alone.", changedCourse: undefined, at: minutes(20).toISOString() });
   assert.equal(headlineText(dashboard), "2 of 4 tickets done");
 });
 
@@ -1069,6 +1069,33 @@ test("a question names the Paseo agent that asked it, so its answer can be sent 
     dashboard.questions.open.map((question) => question.agentId),
     ["agent-1", undefined],
   );
+});
+
+test("answer history labels old and new records in a fresh export without migrating the originals", async (t) => {
+  const w = await worktree(t);
+  await git(w.directory, "config", "--local", "paseo-progress.saveRuns", "history");
+  await w.run("start", "Colors");
+  await w.runAs("asking-agent", "question", "ask", "Trim", "Which trim?", "--recommend", "Blue");
+  const working = join(w.store, "progress.jsonl");
+  const old = eventLine({ type: "question.answer", id: "Q1", choice: "Sea green", words: "A softer shade", extra: "preserved" });
+  await appendFile(working, `${old}\n`);
+  const before = await readFile(working, "utf8");
+  const duplicate = await w.run("question", "answer", "Q1", "Yellow");
+  assert.equal(duplicate.code, 1);
+  assert.match(duplicate.text, /already has a recorded answer/);
+  assert.equal(await readFile(working, "utf8"), before);
+  assert.match((await w.run("show")).text, /Agent-recorded answers \(not proof of user consent\)\n  Q1 \(Trim\): Sea green/);
+
+  await w.run("question", "ask", "Fill", "Which fill?", "--option", "A=Blue", "--recommend", "A");
+  await w.runAs("recording-agent", "question", "answer", "Q2", "a", "--words", "Use blue");
+  const saved = await readFile(join(w.directory, "history", runFileName(minutes(0).toISOString(), "Colors")), "utf8");
+  const answers = saved.trim().split("\n").map((line) => JSON.parse(line)).filter((event) => event.type === "question.answer");
+  assert.deepEqual(answers[0], { ...JSON.parse(old), source: "agent-recorded" });
+  assert.deepEqual(answers[1], { v: 1, ts: minutes(0).toISOString(), by: "recording-agent", type: "question.answer", id: "Q2", source: "agent-recorded", choice: "A", words: "Use blue" });
+  const current = await readFile(working, "utf8");
+  assert.ok(current.startsWith(before), "the source-less legacy line was not rewritten");
+  assert.deepEqual(JSON.parse(current.trim().split("\n").at(-1)!), answers[1], "new records carry their source on disk too");
+  assert.deepEqual((await w.dashboard()).dashboard.questions.answered.map((q) => q.answer?.source), ["agent-recorded", "agent-recorded"]);
 });
 
 test("questions from before recommendations show their default as the pick, and keep a changed course", async (t) => {
@@ -1125,7 +1152,7 @@ test("in Stop mode the agent asks what it has, then stops all work until an answ
   assert.ok(show.includes("Question mode: Stop,"), show);
   assert.ok(show.includes("Even it out? You recommended A, agent stopped until the answer"), show);
   assert.ok(show.includes("Push it? You recommended Yes, agent stopped until the answer. Big: pushes to GitHub"), show);
-  assert.equal((await w.run("question", "answer", "Q1", "B")).text, "Answered Q1: B (not your recommendation, A). Build it now.");
+  assert.equal((await w.run("question", "answer", "Q1", "B")).text, "Agent-recorded answer for Q1: B");
   assert.equal((await lastEvent(w)).changedCourse, undefined);
 });
 
@@ -1152,7 +1179,7 @@ test("with no question mode set, the agent works around questions", async (t) =>
   assert.ok(show.includes(WORK_AROUND_LINE), show);
   assert.ok(show.includes("Even it out? You recommended Yes, waiting for the answer"), show);
   assert.ok(show.includes("Push it? You recommended Yes, waiting for the answer. Big: pushes to GitHub"), show);
-  assert.equal((await w.run("question", "answer", "Q1", "No")).text, "Answered Q1: No (not your recommendation, Yes). Build it now.");
+  assert.equal((await w.run("question", "answer", "Q1", "No")).text, "Agent-recorded answer for Q1: No");
   assert.equal((await lastEvent(w)).changedCourse, undefined);
 });
 
@@ -1176,13 +1203,10 @@ test("in Keep building mode the agent builds its recommendation, and changes cou
   assert.ok(show.text.includes("Question mode: Keep building"), show.text);
   assert.ok(show.text.includes("Even out the spacing? You recommended A, building with it"), show.text);
 
-  assert.equal(
-    (await w.run("question", "answer", "Q1", "B")).text,
-    "Answered Q1: B (not your recommendation, A). Undo the work built on your recommendation and build B before anything else.",
-  );
+  assert.equal((await w.run("question", "answer", "Q1", "B")).text, "Agent-recorded answer for Q1: B");
   assert.equal((await lastEvent(w)).changedCourse, true);
   w.at(1);
-  assert.equal((await w.run("question", "answer", "Q2", "B")).text, "Answered Q2: B (as you recommended). Carry on with it.");
+  assert.equal((await w.run("question", "answer", "Q2", "B")).text, "Agent-recorded answer for Q2: B");
   assert.equal((await lastEvent(w)).changedCourse, undefined);
   const answered = (await w.dashboard()).dashboard.questions.answered;
   assert.deepEqual(
@@ -1227,7 +1251,7 @@ test("an open question's recommendation can change, and the answer is compared w
   }
   assert.equal((await w.dashboard()).dashboard.questions.open[0].recommended, "A", "a refused change writes nothing");
 
-  assert.equal((await w.run("question", "answer", "Q1", "A")).text, "Answered Q1: A (as you recommended). Build it now.");
+  assert.equal((await w.run("question", "answer", "Q1", "A")).text, "Agent-recorded answer for Q1: A");
   const answered = await w.run("question", "update", "Q1", "--recommend", "B");
   assert.equal(answered.code, 1);
   assert.match(answered.text, /Q1 was already answered, so its recommendation can't change/);
@@ -1244,7 +1268,7 @@ test("in Keep building mode a changed recommendation moves the work built on the
   assert.equal((await lastEvent(w)).recommend, "A");
   const question = (await w.dashboard()).dashboard.questions.open[0];
   assert.deepEqual([question.recommended, question.state], ["A", "building"]);
-  assert.equal((await w.run("question", "answer", "Q1", "A")).text, "Answered Q1: A (as you recommended). Carry on with it.");
+  assert.equal((await w.run("question", "answer", "Q1", "A")).text, "Agent-recorded answer for Q1: A");
   assert.equal((await lastEvent(w)).changedCourse, undefined);
 });
 
@@ -1259,7 +1283,7 @@ test("in Keep building mode a big question holds like Work around, and says why"
   assert.deepEqual([question.state, question.big], ["waiting", "publishes to npm"]);
   assert.ok((await runShow(w, 0)).text.includes("Publish to npm? You recommended Yes, waiting for the answer. Big: publishes to npm"));
   assert.match((await w.run("question", "ask", "Other", "Other?", "--recommend", "Yes", "--big", " ")).text, /Missing --big reason/);
-  assert.equal((await w.run("question", "answer", "Q1", "No")).text, "Answered Q1: No (not your recommendation, Yes). Build it now.");
+  assert.equal((await w.run("question", "answer", "Q1", "No")).text, "Agent-recorded answer for Q1: No");
   assert.equal((await lastEvent(w)).changedCourse, undefined);
 });
 

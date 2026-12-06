@@ -8,7 +8,7 @@ import { type Link, ticketStory, type TimelineStep } from "../shared/ticket-stor
 import { type Attachment, AttachmentList, deliverableAttachment, ticketSourceAttachment } from "./attachments";
 import { StackedDialog } from "./dialog-stack";
 import { IconSwap } from "./motion";
-import { QuestionState } from "./questions";
+import { QuestionState, RecordedChoice } from "./questions";
 import { PressableRow } from "./row";
 import { StillDot, WorkingIcon } from "./spinner";
 import { StatusBadge } from "./status-badge";
@@ -168,7 +168,6 @@ export function TicketStoryView({
             content: (
               <View>
                 {story.questions.map((question) => {
-                  const chosen = question.answer ? question.options.find((option) => option.letter === question.answer!.choice) : undefined;
                   return (
                     <PressableRow
                       key={question.id}
@@ -191,8 +190,7 @@ export function TicketStoryView({
                         </Text>
                         {question.answer ? (
                           <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
-                            {m.answered} <Text style={{ color: colors.statusSuccess, fontWeight: "600" }}>{question.answer.choice}</Text>
-                            {chosen ? <Text style={{ color: colors.foreground }}>: {chosen.label}</Text> : null}
+                            <RecordedChoice colors={colors} question={question} />
                           </Text>
                         ) : (
                           <QuestionState colors={colors} question={question} />

@@ -19,7 +19,7 @@ function expand(node: unknown): unknown {
   return { ...element, props: { ...element.props, children: expand(element.props?.children) } };
 }
 
-function collect(node: unknown, type: string, found: Element[] = []): Element[] {
+function collect(node: unknown, type: unknown, found: Element[] = []): Element[] {
   if (Array.isArray(node)) node.forEach((child) => collect(child, type, found));
   else if (node && typeof node === "object") {
     const element = node as Element;
@@ -37,12 +37,12 @@ function text(node: unknown): string {
 
 function AnimatedValue() {}
 
-function renderQuestion(question: Record<string, unknown>, platform = "web", agent: { workspaceId: string } | null = null) {
+function questionHarness(platform = "web", agent: { workspaceId: string } | null = null, locale = "en") {
   let messages: unknown;
   const h = clientHarness(directory, {
     react: {
       ...React,
-      useContext: () => ({ locale: "en", messages }),
+      useContext: () => ({ locale, messages }),
       useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, () => {}],
       useRef: (initial: unknown) => ({ current: initial }),
       useEffect() {},
@@ -63,9 +63,14 @@ function renderQuestion(question: Record<string, unknown>, platform = "web", age
     },
     "@getpaseo/plugin/client/ui": { Icon: () => null, Markdown: "Markdown", useToast: () => ({}), copyText: async () => {} },
   });
-  messages = h.load("client/i18n.ts").messagesFor("en");
-  const { QuestionView } = h.load("client/questions.tsx");
+  messages = h.load("client/i18n.ts").messagesFor(locale);
   const colors = new Proxy({}, { get: () => "#112233" }); // every theme color, one hex
+  return { h, colors };
+}
+
+function renderQuestion(question: Record<string, unknown>, platform = "web", agent: { workspaceId: string } | null = null) {
+  const { h, colors } = questionHarness(platform, agent);
+  const { QuestionView } = h.load("client/questions.tsx");
   return expand(
     QuestionView({
       colors,
@@ -163,6 +168,39 @@ test("a choice that went out or waits can't be pressed again, and one held back 
   assert.deepEqual(choiceState("sent"), ["Q1 A: Sent", COPY]);
   assert.deepEqual(choiceState("queued"), ["Q1 A: Queued", COPY, "Send your answer to Q1 now", "Discard your answer to Q1"]);
   assert.deepEqual(choiceState("held"), [SEND, COPY, "Send your answer to Q1 now", "Discard your answer to Q1"]);
+});
+
+test("answer history attributes choices and wording to the agent, including old records without a source", () => {
+  const at = "2026-11-06T11:30:00Z";
+  const base = { ...question, title: "Color", question: "Which color?", background: undefined, ticketId: "T01", options: [{ letter: "A", label: "Blue" }] };
+  const records = [
+    { ...base, answer: { choice: "A", words: "Use blue", at } },
+    { ...base, id: "Q2", answer: { source: "agent-recorded", choice: "Sea green", words: "A softer shade", at } },
+  ];
+  for (const record of records) {
+    const detail = text(renderQuestion(record));
+    assert.ok(detail.includes(`Agent-recorded answer: ${record.answer.choice}`), detail);
+    assert.ok(detail.includes(`Recorded wording: ${record.answer.words}`), detail);
+    assert.ok(detail.includes("not confirmation from the user"), detail);
+    assert.doesNotMatch(detail, /Your answer/);
+  }
+  const context = { workspaceId: "w", workspaceDirectory: "/repo" };
+  const now = Date.parse(at);
+  for (const [locale, prefix] of [["en", "Agent-recorded answer: "], ["es", "Respuesta registrada por el agente: "], ["ko", "에이전트가 기록한 답변: "], ["zh-CN", "智能体记录的回答："]]) {
+    const { h, colors } = questionHarness("web", null, locale);
+    const { AnsweredQuestionsList } = h.load("client/questions.tsx");
+    const { TicketStoryView } = h.load("client/ticket-dialog.tsx");
+    const { TabStrip } = h.load("client/tabs.tsx");
+    const { PressableRow } = h.load("client/row.tsx");
+    const list = AnsweredQuestionsList({ colors, questions: records, now, context });
+    const story = TicketStoryView({ colors, dashboard: { questions: { open: [], answered: records }, activity: [], deliverables: [] }, ticket: { id: "T01", history: [], estimateMin: 10 }, now, context });
+    const tab = collect(story, TabStrip)[0].props.tabs.find((entry: { id: string }) => entry.id === "questions");
+    for (const surface of [list, tab.content]) {
+      const rows = collect(surface, PressableRow).map((row) => text(expand(row.props.children)));
+      assert.ok(rows[0].includes(`${prefix}A Blue`), rows[0]);
+      assert.ok(rows[1].includes(`${prefix}Sea green`), rows[1]);
+    }
+  }
 });
 
 test("an answered question has no Send or Copy", () => {

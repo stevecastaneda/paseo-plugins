@@ -55,7 +55,7 @@ function commandTool<Input extends z.ZodType>(title: string, command: string, in
 // Claude Code hides a tool's inputs until the agent loads it, so an agent
 // that skipped loading the answer tool guesses its field names.
 export const ANSWER_NOTE =
-  "When the user replies, record it with progress_question_answer: id is this question's reference, choice is the option letter or their own short answer, and words is what they said.";
+  "After the user replies in chat, use progress_question_answer: id is this question's reference, choice is the option letter or short answer, and words is optional reply text. This saves your record, not proof of user consent.";
 
 function withNote(tool: Tool, note: string): Tool {
   return {
@@ -176,8 +176,8 @@ const tools: Record<ProgressToolName, Tool> = {
     "question answer",
     z.object({
       id: z.string().describe("The question, like Q2"),
-      choice: z.string().describe("An option letter, or the user's own short answer"),
-      words: z.string().optional().describe("What the user said"),
+      choice: z.string().describe("The option letter or short answer to record"),
+      words: z.string().optional().describe("Reply text to include in the agent's record"),
     }),
     ({ id, choice, words }) => commandArgs("question answer", [id, choice], { words }),
   ),

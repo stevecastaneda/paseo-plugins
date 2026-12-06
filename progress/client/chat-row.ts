@@ -87,8 +87,17 @@ export function chatRowText(row: ChatRow, m: ProgressMessages): { line: string; 
       return { line: m.toolRowCanceled(labels.name), more: null };
     case "failed":
       return withMore(firstLine(row.error) || m.toolRowFailed(labels.name), row.error);
-    case "done":
+    case "done": {
+      // Older answer commands returned action instructions. Keep their original output as history, not a user reply.
+      if ((row.tool === "progress_question_answer" || row.tool === "paseo_progress") && /^Answered Q\d+:/.test(row.output)) {
+        return withMore(m.agentRecordedAnswer, `${m.answerHistoryNote}\n${row.output}`);
+      }
+      // Old show results contain the same records, under a bare "Answered" heading.
+      const output = (row.tool === "progress_show" || row.tool === "paseo_progress")
+        ? row.output.replace(/\n\nAnswered\n(?=  Q\d+ \()/, `\n\n${m.answerHistoryNote}\n`)
+        : row.output;
       // Show starts with the worktree's path; the dashboard is what the agent read.
-      return withMore(row.tool === "progress_show" ? labels.name : firstLine(row.output) || labels.name, row.output);
+      return withMore(row.tool === "progress_show" ? labels.name : firstLine(output) || labels.name, output);
+    }
   }
 }

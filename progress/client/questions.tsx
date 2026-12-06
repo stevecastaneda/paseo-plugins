@@ -122,8 +122,6 @@ export function AnsweredQuestionsList({ colors, questions, now, context }: { col
   return (
     <View>
       {paged.shown.map((question, index) => {
-        const answer = question.answer!;
-        const chosen = question.options.find((option) => option.letter === answer.choice);
         return (
           <View key={question.id} style={{ borderTopWidth: index ? 1 : 0, borderTopColor: colors.border }}>
             <PressableRow
@@ -151,8 +149,7 @@ export function AnsweredQuestionsList({ colors, questions, now, context }: { col
               <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
                 {question.title}
                 {"  "}
-                <Text style={{ color: colors.statusSuccess, fontWeight: "600" }}>{answer.choice}</Text>
-                {chosen ? <Text style={{ color: colors.foreground }}> {chosen.label}</Text> : null}
+                <RecordedChoice colors={colors} question={question} />
               </Text>
               <Icon name="ChevronRight" size={14} color={colors.foregroundMuted} />
             </PressableRow>
@@ -172,22 +169,34 @@ export function AnsweredQuestionsList({ colors, questions, now, context }: { col
   );
 }
 
-function AnswerSummary({ colors, question, now }: { colors: Colors; question: Question; now: number }) {
+// The label travels with the value in compact lists, ticket rows and the full question, even for free-form choices.
+export function RecordedChoice({ colors, question }: { colors: Colors; question: Question }) {
   const { messages: m } = useProgressLanguage();
   const answer = question.answer!;
   const chosen = question.options.find((option) => option.letter === answer.choice);
   return (
+    <Text>
+      {m.agentRecordedAnswer}{m.colon}
+      <Text style={{ color: colors.statusSuccess, fontWeight: "600" }}>{answer.choice}</Text>
+      {chosen ? ` ${chosen.label}` : ""}
+    </Text>
+  );
+}
+
+function AnswerSummary({ colors, question, now }: { colors: Colors; question: Question; now: number }) {
+  const { messages: m } = useProgressLanguage();
+  const answer = question.answer!;
+  return (
     <View style={{ gap: 2 }}>
       <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 19 }}>
-        <Text style={{ color: colors.statusSuccess, fontWeight: "600" }}>{answer.choice}</Text>
-        {chosen ? ` ${chosen.label}.` : ""}
-        {answer.words ? <Text style={{ color: colors.foregroundMuted }}> “{answer.words}”</Text> : null}
+        <RecordedChoice colors={colors} question={question} />
         <Text style={{ color: colors.foregroundMuted }}>{answer.changedCourse ? m.changedCourse : ""}</Text>
       </Text>
+      {answer.words ? <Text style={{ color: colors.foregroundMuted }}>{m.recordedWords}{m.colon}{answer.words}</Text> : null}
+      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{m.answerHistoryNote}</Text>
       <Text style={{ color: colors.foregroundMuted, fontSize: 11, lineHeight: 16 }}>
         {m.answerRecorded}
         <When colors={colors} iso={answer.at} now={now} />
-        {question.raisedBy ? m.raisedBy(question.raisedBy) : ""}
       </Text>
     </View>
   );
@@ -353,7 +362,7 @@ export function QuestionDetail({
     <View style={{ gap: 8, paddingTop: 2 }}>
       {question.options.map((option) => {
         const recommended = option.letter === question.recommended;
-        // Once answered, the border marks the choice made; before that, the agent's recommendation.
+        // Once recorded, the border marks the agent's entry; before that, its recommendation.
         const chosen = question.answer?.choice === option.letter;
         const borderColor = question.answer ? (chosen ? colors.statusSuccess : colors.border) : recommended ? colors.accent : colors.border;
         const settled = Boolean(question.answer);
@@ -366,7 +375,7 @@ export function QuestionDetail({
             <View style={{ flex: 1, gap: 2 }}>
               <Text selectable style={{ color: colors.foreground, fontSize: 13, lineHeight: 18 }}>
                 {option.label}
-                {chosen ? <Text style={{ color: colors.statusSuccess }}>{"  " + m.yourAnswer}</Text> : null}
+                {chosen ? <Text style={{ color: colors.statusSuccess }}>{"  " + m.agentRecordedAnswer}</Text> : null}
                 {recommended ? <Text style={{ color: settled ? colors.foregroundMuted : colors.accent }}>{"  " + m.recommended}</Text> : null}
               </Text>
               {option.consequence ? (

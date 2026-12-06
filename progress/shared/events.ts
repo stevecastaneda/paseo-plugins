@@ -115,8 +115,10 @@ export const eventSchema = z.discriminatedUnion("type", [
     ...base,
     type: z.literal("question.answer"),
     id: text,
+    // This event records CLI/tool input. Neither a legacy line nor a recorder ID identifies the speaker.
+    source: z.literal("agent-recorded").catch("agent-recorded"),
     choice: text,
-    // The user's own words, quoted under the answer.
+    // Optional wording entered by the recorder, not a verified quote.
     words: text.optional(),
     // True when the agent had to undo work built on another option.
     changedCourse: z.boolean().optional(),

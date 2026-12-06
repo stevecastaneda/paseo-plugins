@@ -98,7 +98,7 @@ test("each Progress tool records what its command would, under the calling agent
   assert.ok(asked.text!.endsWith(`\n${ANSWER_NOTE}`), "the reply says how to record the answer");
   assert.match(
     (await w.call("progress_question_answer", { id: "q1", choice: "b", words: "green please" })).text!,
-    /^Answered Q1: B \(not your recommendation, A\)/,
+    /^Agent-recorded answer for Q1: B$/,
   );
   await w.call("progress_deliverable_add", { title: "Screenshot", target: "after.png", ticket: "T01", kind: "report" }, join(w.directory, "shots"));
   assert.match((await w.call("progress_activity_add", { text: "Button built", ticket: "T01" })).text!, /^Logged A1 on T01: Button built/);
@@ -138,6 +138,28 @@ test("each Progress tool records what its command would, under the calling agent
   await w.call("progress_ticket_update", { id: "T02", status: "skipped" });
   assert.equal((await w.call("progress_finish", { outcome: "Shipped" })).text, "Finished run: Export");
   assert.equal((await w.dashboard()).run?.finished?.outcome, "Shipped");
+});
+
+test("both tools keep the first recorded answer and show its source", async (t) => {
+  const w = await worktree(t);
+  await w.call("progress_start", { title: "Export" });
+  await w.call("progress_question_ask", {
+    title: "Button color", question: "Which color?", recommend: "A",
+    options: [{ letter: "A", label: "Blue", consequence: "Matches the toolbar" }],
+  });
+  const first = await w.call("progress_question_answer", { id: "Q1", choice: "A", words: "blue please" });
+  assert.equal(first.isError, false, first.text);
+  const original = (await w.dashboard()).questions.answered[0].answer;
+  assert.equal(original?.source, "agent-recorded");
+  for (const duplicate of [
+    await w.call("progress_question_answer", { id: "Q1", choice: "A", words: "different wording" }),
+    await w.call("paseo_progress", { args: ["question", "answer", "Q1", "green"] }),
+  ]) {
+    assert.equal(duplicate.isError, true);
+    assert.match(duplicate.text!, /already has a recorded answer/);
+  }
+  assert.deepEqual((await w.dashboard()).questions.answered[0].answer, original);
+  assert.match((await w.call("progress_show", {})).text!, /Agent-recorded answers \(not proof of user consent\)\n  Q1 \(Button color\): A/);
 });
 
 test("a bad input comes back as an error with the command's message, and records nothing", async (t) => {

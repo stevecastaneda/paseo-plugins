@@ -58,6 +58,19 @@ test("a Progress call from Claude Code draws the first line of what the tool ret
   assert.equal(drawn(transform(claudeDone("progress_finish", { output: "Finished run: Export" }))).line, "Finished run: Export", "an unprefixed name");
 });
 
+test("legacy answer and show results are labeled as agent records, including through the catch-all tool", () => {
+  const { transform, drawn } = contributed();
+  const output = "Answered Q1: Green (as you recommended). Build it now.";
+  const note = "This is the agent’s record, not confirmation from the user.";
+  for (const tool of ["progress_question_answer", "paseo_progress"]) {
+    assert.deepEqual(drawn(transform(claudeDone(tool, { output }))), { line: "Agent-recorded answer", more: `${note}\n${output}` });
+  }
+  for (const tool of ["progress_show", "paseo_progress"]) {
+    const row = drawn(transform(claudeDone(tool, { output: "Worktree: /w\n\nAnswered\n  Q1 (Color): Green" })));
+    assert.ok(row.more.includes(`${note}\n  Q1 (Color): Green`));
+  }
+});
+
 test("Show draws as reading the dashboard and opens to the dashboard text", () => {
   const { transform, drawn } = contributed();
   const text = "Worktree: /w\nQuestion mode: Stop\n\nExport\n0 of 1 tickets done";

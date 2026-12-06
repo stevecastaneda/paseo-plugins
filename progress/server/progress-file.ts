@@ -236,10 +236,13 @@ function savedRun(file: ParsedFile, view: View): SavedRun | null {
   const [start] = latestRun(view.events);
   if (start?.event.type !== "run.start") return null;
   const lines = [...view.events, ...view.issues]
-    .map(({ line }) => line)
-    .filter((line) => line >= start.line)
-    .toSorted((a, b) => a - b)
-    .map((line) => file.raw[line - 1]);
+    .filter(({ line }) => line >= start.line)
+    .toSorted((a, b) => a.line - b.line)
+    .map((entry) => {
+      const raw = file.raw[entry.line - 1];
+      // Label even legacy answers in this export, without migrating the working file or dropping extra fields.
+      return "event" in entry && entry.event.type === "question.answer" ? JSON.stringify({ ...JSON.parse(raw), source: entry.event.source }) : raw;
+    });
   return { startedAt: start.event.ts, title: start.event.title, lines };
 }
 

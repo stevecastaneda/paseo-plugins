@@ -72,7 +72,9 @@ export interface ProgressMessages {
   parenthetical: (text: string) => string;
   listSeparator: string;
   sentenceBreak: string;
-  yourAnswer: string;
+  agentRecordedAnswer: string;
+  recordedWords: string;
+  answerHistoryNote: string;
   asked: string;
   openProgress: string;
   needsYou: string;
