@@ -32,7 +32,7 @@ export const messages: ProgressMessages = {
   unknownError: "문제가 발생했습니다",
   openSettings: "Progress 설정 열기",
   noProgress: "아직 기록된 진행 상황이 없습니다",
-  emptyIntro: ["이 워크트리에서 작업하는 에이전트가 ", " 명령으로 진행 상황을 기록합니다. 첫 실행이 시작되면 여기에 표시됩니다."],
+  emptyIntro: ["진행 상황을 기록하려면 워크트리에서 패널이 설치한 ", " 명령을 전체 경로로 실행하세요. 인수 예시:"],
   emptyIntroTools: "이 워크트리에서 작업하는 에이전트가 Paseo가 제공하는 Progress 도구로 진행 상황을 기록합니다. 첫 실행이 시작되면 여기에 표시됩니다.",
   toolsOn: "에이전트가 Paseo 도구로 진행 상황을 기록합니다. 도구를 쓸 수 없는 에이전트는 paseo-progress 명령을 대신 사용합니다.",
   toolsNote: [

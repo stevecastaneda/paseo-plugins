@@ -32,7 +32,7 @@ export const messages: ProgressMessages = {
   unknownError: "something went wrong",
   openSettings: "Open Progress settings",
   noProgress: "No progress recorded yet",
-  emptyIntro: ["An agent working in this worktree records progress with the ", " command. It shows up here as soon as the first run starts."],
+  emptyIntro: ["To start recording, run the panel-installed ", " launcher by its full path from the worktree. Example arguments:"],
   emptyIntroTools:
     "An agent working in this worktree records progress with the Progress tools Paseo gives it. It shows up here as soon as the first run starts.",
   toolsOn: "Agents record progress with Paseo tools. The paseo-progress command is a fallback for agents without them.",

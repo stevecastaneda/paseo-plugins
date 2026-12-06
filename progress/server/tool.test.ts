@@ -169,7 +169,7 @@ test("a bad input comes back as an error with the command's message, and records
 
   const unknown = await w.call("progress_ticket_update", { id: "T09", status: "done" });
   assert.equal(unknown.isError, true);
-  assert.match(unknown.text!, /^No ticket T09 in this run\. Tickets: none\.\nUsage: paseo-progress ticket update/);
+  assert.match(unknown.text!, /^No ticket T09 in this run\. Tickets: none\.\nArguments: ticket update/);
   const zero = await w.call("progress_ticket_add", { title: "Ticket 01: Button", estimateMinutes: 0 });
   assert.equal(zero.isError, true);
   assert.match(zero.text!, /^--estimate must be a whole number of minutes, like 90\./);
@@ -195,7 +195,7 @@ test("the catch-all tool takes the command's own arguments", async (t) => {
   assert.match((await w.call("paseo_progress", { args: ["stuck", "set", "Staging is down"] })).text!, /^Flagged S1: Staging is down/);
   const help = await w.call("paseo_progress", { args: ["--help"] });
   assert.equal(help.isError, false);
-  assert.match(help.text!, /^Usage: paseo-progress <command>/);
+  assert.match(help.text!, /^Arguments: <command>/);
 });
 
 test("an agent can't install the launcher through the tools, anywhere, so it can't plant a program like a git hook", async (t) => {
@@ -282,6 +282,16 @@ test("the skill loads every tool in one search", async () => {
     PROGRESS_TOOL_NAMES.map((name) => `mcp__paseo__${name}`),
   );
   assert.match(skill, new RegExp(`\`max_results\` ${PROGRESS_TOOL_NAMES.length} `));
+});
+
+test("the shipped fallback names the installed launcher, including in delegated work", async () => {
+  const skill = await readFile(new URL("../skills/paseo-progress/SKILL.md", import.meta.url), "utf8");
+  assert.ok(skill.includes(String.raw`& "$env:USERPROFILE\.local\bin\paseo-progress.cmd" show`));
+  assert.ok(skill.includes('"$HOME/.local/bin/paseo-progress" show'));
+  const handoff = skill.match(/Put this in a subagent's prompt[\s\S]*?```text([\s\S]*?)```/)?.[1];
+  assert.ok(handoff?.includes(String.raw`& "$env:USERPROFILE\.local\bin\paseo-progress.cmd"`));
+  assert.ok(handoff.includes('"$HOME/.local/bin/paseo-progress"'));
+  assert.doesNotMatch(skill, /(?:`|\bor: )paseo-progress (?:--help|question|ticket|ticker|show)\b/);
 });
 
 test("tools describe themselves with the command's help text", () => {

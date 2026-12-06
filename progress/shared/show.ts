@@ -12,7 +12,7 @@ const QUESTION_STATE: Record<QuestionState, string> = {
 
 // The dashboard as plain text, so an agent can check what the user sees.
 export function dashboardText(dashboard: Dashboard, nowMs: number): string {
-  if (!dashboard.run && !dashboard.tickets.length) return 'No run yet. Start one with: paseo-progress start "<title>"';
+  if (!dashboard.run && !dashboard.tickets.length) return "No run yet. Use the start command to begin a new run.";
   const lines: string[] = [];
   const when = (iso: string) => `${formatClock(iso)} (${formatAgo(iso, nowMs)})`;
   lines.push(dashboard.run?.title ?? "Progress");
@@ -20,7 +20,7 @@ export function dashboardText(dashboard: Dashboard, nowMs: number): string {
   lines.push(headlineText(dashboard));
   if (dashboard.run?.finished) {
     lines.push(`Finished ${when(dashboard.run.finished.at)}: ${dashboard.run.finished.outcome}`);
-    lines.push(`This run is closed. Start new work with: paseo-progress start "<title>"`);
+    lines.push("This run is closed. Use the start command for new work.");
   }
   if (dashboard.ticker) lines.push(`Now: ${dashboard.ticker.text}`);
   if (dashboard.updatedAt) lines.push(`Last updated ${when(dashboard.updatedAt)}`);

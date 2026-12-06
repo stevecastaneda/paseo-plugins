@@ -32,7 +32,7 @@ export const messages: ProgressMessages = {
   unknownError: "发生了错误",
   openSettings: "打开 Progress 设置",
   noProgress: "尚未记录进度",
-  emptyIntro: ["在此工作树中工作的智能体会通过 ", " 命令记录进度。首次运行开始后，进度就会显示在这里。"],
+  emptyIntro: ["要开始记录进度，请在工作树中使用完整路径运行面板安装的 ", " 命令。参数示例："],
   emptyIntroTools: "在此工作树中工作的智能体会通过 Paseo 提供的 Progress 工具记录进度。首次运行开始后，进度就会显示在这里。",
   toolsOn: "智能体通过 Paseo tools 记录进度。没有这些工具的智能体会改用 paseo-progress 命令。",
   toolsNote: [

@@ -48,7 +48,8 @@ interface Command {
   }): { event: EventDraft; message: string };
 }
 
-const USAGE_NAME = "paseo-progress";
+// Shared with MCP: show arguments rather than a shell-dependent command lookup.
+const USAGE = "Arguments:";
 
 function modeLine(mode: QuestionMode): string {
   return `Question mode: ${QUESTION_MODE_RULES[mode].label}, set by the user in Paseo's Settings. For each question, do what "question ask" prints.`;
@@ -624,7 +625,7 @@ export function commandSummary(name: string): string {
 
 function help(): string {
   return [
-    `Usage: ${USAGE_NAME} <command>`,
+    `${USAGE} <command>`,
     "",
     `Records progress for this worktree, shown by the Progress panel in Paseo. The file lives outside the repo, so git never sees it.`,
     `Add --help after any command for its options.`,
@@ -651,7 +652,7 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
   }
   if (first === "show") {
     if (argv.slice(1).includes("--help") || argv.slice(1).includes("-h")) {
-      out(`Usage: ${USAGE_NAME} show\n\n${SHOW_SUMMARY}`);
+      out(`${USAGE} show\n\n${SHOW_SUMMARY}`);
       return 0;
     }
     const at = { root: progressRoot(options.cwd, options.agentCwd), workspace: options.workspace };
@@ -668,7 +669,7 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
   }
   const rest = argv.slice(twoWord ? 2 : 1);
   if (rest.includes("--help") || rest.includes("-h")) {
-    out(`Usage: ${USAGE_NAME} ${command.usage}\n\n${command.summary}`);
+    out(`${USAGE} ${command.usage}\n\n${command.summary}`);
     return 0;
   }
   try {
@@ -686,7 +687,7 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
       (state) => {
         const finished = state.dashboard.run?.finished;
         if (finished && command !== commands.start) {
-          throw new UsageError(`The run "${state.dashboard.run!.title}" is finished. Start new work with: ${USAGE_NAME} start "<title>"`);
+          throw new UsageError(`The run "${state.dashboard.run!.title}" is finished. Use the start command for new work.`);
         }
         const { event, message: summary } = command.run({
           positionals: parsed.positionals,
@@ -706,7 +707,7 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
     return 0;
   } catch (error) {
     if (error instanceof UsageError || error instanceof InvalidEvent) {
-      out(`${error.message}\nUsage: ${USAGE_NAME} ${command.usage}`);
+      out(`${error.message}\n${USAGE} ${command.usage}`);
       return 1;
     }
     throw error;

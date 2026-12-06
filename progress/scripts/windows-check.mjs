@@ -110,6 +110,11 @@ check("the panel sees the command's folder on PATH", status.code === 0 && JSON.p
 if (windows) {
   const again = serverCall(env(), "launcher.ts", "(m) => m.installLauncher(m.defaultLauncherPath())");
   check("a second Install command writes nothing", again.code === 0 && again.out === "false" && existsSync(join(binDir, "paseo-progress.cmd")), again.detail);
+  // Exactly the fallback the skill gives a Windows agent; the install folder need not be on PATH.
+  const absolute = run("powershell", ["-NoProfile", "-Command", String.raw`& "$env:USERPROFILE\.local\bin\paseo-progress.cmd" show`], {
+    cwd: work, env: env({ PASEO_CLI: namedCli }),
+  });
+  check("the documented full-path fallback runs the installed launcher", absolute.code === 0 && absolute.out === `${ECHO} ["show"]`, absolute.detail);
   const shellEnv = env({ PASEO_CLI: namedCli }, [binDir]);
   for (const [shell, args] of [
     ["powershell", ["-NoProfile", "-Command", "paseo-progress --help"]],

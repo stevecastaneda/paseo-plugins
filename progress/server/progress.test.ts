@@ -118,7 +118,7 @@ test("bad values get a usage message, not a schema dump", async (t) => {
   await w.run("ticket", "add", "Ticket 01", "--estimate", "30");
   const result = await w.run("ticket", "update", "T01", "--title", "");
   assert.equal(result.code, 1);
-  assert.match(result.text, /Usage: paseo-progress ticket update/);
+  assert.match(result.text, /Arguments: ticket update/);
 });
 
 test("a ticket can't wait for one that already waits for it", async (t) => {
@@ -170,7 +170,7 @@ test("finish closes the run only once everything is settled, and keeps it on the
 
   const after = await w.run("ticket", "add", "Ticket 02", "--estimate", "10");
   assert.equal(after.code, 1);
-  assert.match(after.text, /The run "Export" is finished\. Start new work with: paseo-progress start/);
+  assert.match(after.text, /The run "Export" is finished\. Use the start command for new work\./);
   assert.equal((await w.run("start", "Next job")).code, 0);
   assert.equal((await w.dashboard()).dashboard.run?.finished, undefined, "a new run starts open");
 });

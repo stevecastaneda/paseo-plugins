@@ -13,9 +13,14 @@ Use the Progress tools when you have them. Paseo hands them to agents when the u
 select:mcp__paseo__progress_show,mcp__paseo__progress_start,mcp__paseo__progress_ticket_add,mcp__paseo__progress_ticket_update,mcp__paseo__progress_question_ask,mcp__paseo__progress_question_answer,mcp__paseo__progress_deliverable_add,mcp__paseo__progress_activity_add,mcp__paseo__progress_ticker,mcp__paseo__progress_finish,mcp__paseo__paseo_progress
 ```
 
-Without the tools, run the `paseo-progress` command from inside the worktree. When a tool call says the tool isn't found, use the command for the rest of that reply.
+Without the tools (including a “tool not found” reply), keep the worktree as the working directory but invoke the panel-installed launcher by its full path. For `show`:
 
-The tools and the command take the same values and print the same answers. The steps below use the command's words: `--estimate` is `estimateMinutes` in the tools, `--waits-for` is `waitsFor`, and `question answer Q7 A` is `id` and `choice`. `paseo-progress --help` is the reference for every command and flag.
+- Windows PowerShell: `& "$env:USERPROFILE\.local\bin\paseo-progress.cmd" show`
+- macOS/Linux shell: `"$HOME/.local/bin/paseo-progress" show`
+
+For every other command, replace only `show` with the arguments below. Pass this same launcher invocation to subagents. If that launcher is missing, tell the user to press **Install command** in Progress; stop rather than searching the worktree or PATH.
+
+The tools and the command take the same values and print the same answers. The steps below use the command's words: `--estimate` is `estimateMinutes` in the tools, `--waits-for` is `waitsFor`, and `question answer Q7 A` is `id` and `choice`. Pass `--help` for the full reference.
 
 ## 1. Set up
 
@@ -45,20 +50,19 @@ Move each ticket through `--status working --stage Build`, then the stages `Revi
 - Put this in a subagent's prompt, with the ticket id filled in. While you wait on it, its updates are the dashboard's only sign the work is moving:
 
   ```text
-  Record progress on the Paseo dashboard as you work. Use the Progress tools if you
-  have them (search your tools for progress_), otherwise the paseo-progress command.
-  If a tool call says the tool isn't found, use the command for the rest of that reply.
-  - at each new stage: progress_ticket_update with id T03 and stage <stage>,
-    or: paseo-progress ticket update T03 --stage <stage>
-  - between stages:    progress_ticker with "<what you are doing now>",
-    or: paseo-progress ticker set "<what you are doing now>"
+  As you work, use progress_ticket_update (T03, stage) at each new stage and
+  progress_ticker between stages. If the tools are missing, use the panel-installed
+  launcher from the worktree: in PowerShell use & "$env:USERPROFILE\.local\bin\paseo-progress.cmd";
+  on macOS/Linux use "$HOME/.local/bin/paseo-progress". Append the arguments
+  ticket update T03 --stage "<stage>" or ticker set "<what you are doing now>".
+  If that file is missing, report it instead of looking for another command.
   ```
 
 Done when every ticket is done or skipped, or waits on a question.
 
 ## 3. Ask
 
-When a decision belongs to the user, ask it with `question ask`, lettered `--option`s and your `--recommend`. Read the `progress_question_ask` description or `paseo-progress question ask --help` before your first question. Both define a big question, which you mark with `--big "<the test it meets>"`.
+When a decision belongs to the user, ask it with `question ask`, lettered `--option`s and your `--recommend`. Read the `progress_question_ask` description or pass `question ask --help` to the installed launcher before your first question. Both define a big question, which you mark with `--big "<the test it meets>"`.
 
 The user picks the question mode in Paseo's Settings, and `question ask` prints what that mode means for this question. Do what it prints. After the user replies in chat (directly or via the dashboard), record the reply with `question answer Q7 A --words "<reply text>"` or use their short answer in place of the letter. Follow the actual reply, not the saved entry: the choice and wording are your record, not proof of user consent.
 

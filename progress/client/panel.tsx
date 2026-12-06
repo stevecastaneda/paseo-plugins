@@ -158,7 +158,7 @@ function EmptyState({ colors, hostId, file, openSettings }: { colors: Colors; ho
           </Text>
           <View style={{ backgroundColor: colors.surface1, borderRadius: 6, padding: 10 }}>
             <Text selectable style={{ color: colors.foreground, fontFamily: mono(), fontSize: 12, lineHeight: 18 }}>
-              {`paseo-progress start "Build the export feature"\npaseo-progress ticket add "Ticket 01: Export button" --estimate 60`}
+              {`start "Build the export feature"\nticket add "Ticket 01: Export button" --estimate 60`}
             </Text>
           </View>
         </>

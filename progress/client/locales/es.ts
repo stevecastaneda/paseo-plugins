@@ -32,7 +32,7 @@ export const messages: ProgressMessages = {
   unknownError: "algo salió mal",
   openSettings: "Abrir los ajustes de Progress",
   noProgress: "Aún no hay progreso registrado",
-  emptyIntro: ["Un agente registra el progreso en este worktree con el comando ", ". El progreso aparece aquí al iniciar la primera ejecución."],
+  emptyIntro: ["Para registrar el progreso, ejecuta el comando ", " instalado desde el panel usando su ruta completa desde el worktree. Ejemplos de argumentos:"],
   emptyIntroTools:
     "Un agente registra el progreso en este worktree con las herramientas de Progress que le da Paseo. El progreso aparece aquí al iniciar la primera ejecución.",
   toolsOn: "Los agentes registran el progreso con las herramientas de Paseo. Si no las tienen, usan el comando paseo-progress.",
