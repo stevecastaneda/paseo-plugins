@@ -2126,6 +2126,35 @@ test("Install skill copies the skill for every agent, updates only its own copie
   assert.equal((await skillStatus([elsewhere], "v2")).state, "foreign", "a link this plugin didn't make");
 });
 
+test("a link to the user's own skills folder is left alone, and a link to a deleted plugin copy is replaced", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "progress-skill-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const [agents, claude] = defaultSkillPaths(home);
+  const dotfiles = join(home, "dotfiles");
+  const mine = skillSource(dotfiles);
+  await mkdir(mine, { recursive: true });
+  await writeFile(join(mine, "SKILL.md"), "mine");
+  await writeFile(join(dotfiles, "paseo-plugin.json"), JSON.stringify({ id: "another-plugin" }));
+  const gone = skillSource(join(home, "deleted-copy"));
+  for (const [path, target] of [
+    [agents, mine],
+    [claude, gone],
+  ]) {
+    await mkdir(dirname(path), { recursive: true });
+    await symlink(target, path, "junction");
+  }
+  assert.deepEqual(
+    (await skillStatus([agents, claude], "v2")).targets.map((target) => target.state),
+    ["foreign", "outdated"],
+    "only a link into a copy of this plugin, or one whose copy is gone, came from an earlier version",
+  );
+  assert.equal(await syncSkill([agents, claude], "v2", "update"), true);
+  assert.equal((await lstat(agents)).isSymbolicLink(), true, "the user's link stays");
+  assert.equal(await readFile(join(mine, "SKILL.md"), "utf8"), "mine", "nothing is written through the user's link");
+  assert.equal((await lstat(claude)).isSymbolicLink(), false, "the dangling link is a copy now");
+  assert.equal(await readFile(join(claude, "SKILL.md"), "utf8"), "v2");
+});
+
 test("on load, links from earlier versions become copies, a missing copy waits for Install skill, and the old Codex link goes", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "progress-skill-"));
   t.after(() => rm(home, { recursive: true, force: true }));
@@ -2140,6 +2169,7 @@ test("on load, links from earlier versions become copies, a missing copy waits f
   ]) {
     await mkdir(skillSource(plugin), { recursive: true });
     await writeFile(join(skillSource(plugin), "SKILL.md"), text);
+    await writeFile(join(plugin, "paseo-plugin.json"), JSON.stringify({ id: "progress" }));
   }
   for (const [path, plugin] of [
     [agents, running],

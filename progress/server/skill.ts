@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, readlink } from "node:fs/promises";
+import { lstat, readdir, readFile, readlink, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { paseoCommands, PLUGIN_ID } from "./launcher.ts";
@@ -45,6 +45,24 @@ type Found =
   | { kind: "copy"; skill: string | null }
   | { kind: "other" };
 
+// Earlier versions linked to skills/paseo-progress in a copy of this plugin,
+// next to its manifest. A link to a skills folder somewhere else, such as a
+// dotfiles repo, belongs to the user. A link whose plugin copy is gone is an
+// old one too.
+async function linksIntoPlugin(target: string): Promise<boolean> {
+  try {
+    await stat(target);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+  }
+  try {
+    const manifest = JSON.parse(await readFile(join(dirname(dirname(target)), "paseo-plugin.json"), "utf8"));
+    return manifest?.id === PLUGIN_ID;
+  } catch {
+    return false;
+  }
+}
+
 async function inspect(path: string): Promise<Found> {
   let stats;
   try {
@@ -54,7 +72,9 @@ async function inspect(path: string): Promise<Found> {
   }
   if (stats.isSymbolicLink()) {
     const target = resolve(dirname(path), await readlink(path));
-    return basename(target) === SKILL_NAME && basename(dirname(target)) === "skills" ? { kind: "link" } : { kind: "other" };
+    return basename(target) === SKILL_NAME && basename(dirname(target)) === "skills" && (await linksIntoPlugin(target))
+      ? { kind: "link" }
+      : { kind: "other" };
   }
   const entries = stats.isDirectory() ? await readdir(path).catch(() => null) : null;
   if (!entries) return { kind: "other" };
