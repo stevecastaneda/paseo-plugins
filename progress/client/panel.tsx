@@ -1,4 +1,4 @@
-import { type PluginWorkspacePanelProps, useRpc, useWorkspace } from "@getpaseo/plugin/client";
+import { type PluginWorkspacePanelProps, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { DeliverablesList } from "./deliverables";
 import { LauncherBanner, SkillBanner, useToolsState } from "./launcher";
@@ -30,13 +30,12 @@ import {
 import type { TicketStatus } from "../shared/events";
 import { minutesSince } from "../shared/format";
 import { clientHeadline, formatClientMinutes, formatClientWorkDone } from "./i18n";
-import { markPanelOpened } from "../shared/rpc";
 import { useDashboard } from "./dashboard-query";
 import { TicketDialogs } from "./ticket-dialog";
 import { PressableRow } from "./row";
 import { TabStrip } from "./tabs";
 import { ShowMoreRow, usePaged } from "./show-more";
-import { notePanelOpened } from "./panel-opened";
+import { usePanelOnScreen } from "./panel-visibility";
 import { NARROW_MAX, NarrowProvider, useNarrow } from "./narrow";
 import { errorText } from "./errors";
 import { useProgressLanguage } from "./language";
@@ -61,13 +60,17 @@ function WorkspaceProgress({ theme, workspaceId, host, layout, navigation, openS
   const agentRunning = useWorkspace(workspaceId, (workspace) => workspace.status === "running") ?? false;
   const query = useDashboard(host.id, workspaceId, directory);
   const result = query.data ?? null;
-  useMarkPanelOpened(workspaceId, directory, Boolean(result?.configured && !result.panelOpened));
+  const reportWidth = usePanelOnScreen(workspaceId);
   const [narrow, setNarrow] = useState(false);
 
   return (
     <NarrowProvider value={narrow}>
       <ScrollView
-        onLayout={(event) => setNarrow(event.nativeEvent.layout.width <= NARROW_MAX)}
+        onLayout={(event) => {
+          const { width } = event.nativeEvent.layout;
+          setNarrow(width <= NARROW_MAX);
+          reportWidth(width);
+        }}
         style={{ flex: 1, backgroundColor: colors.surface0 }}
         contentContainerStyle={{ paddingBottom: 16 }}
       >
@@ -103,23 +106,6 @@ function WorkspaceProgress({ theme, workspaceId, host, layout, navigation, openS
       </ScrollView>
     </NarrowProvider>
   );
-}
-
-// Once a run exists, opening the panel retires the "Progress" pill for
-// this worktree, now and after restarts.
-function useMarkPanelOpened(workspaceId: string, directory: string | null, needed: boolean) {
-  const mark = useRpc(markPanelOpened);
-  const sent = useRef(false);
-  useEffect(() => {
-    if (!needed || !directory || sent.current) return;
-    sent.current = true;
-    // Tell the pill only once the file exists, so its next poll agrees.
-    mark({ workspaceId, workspaceDirectory: directory })
-      .then(() => notePanelOpened(workspaceId))
-      .catch(() => {
-        sent.current = false;
-      });
-  }, [needed, directory, workspaceId, mark]);
 }
 
 // Optical: the 24px button centers on a 20 to 21px title line.
