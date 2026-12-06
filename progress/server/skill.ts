@@ -72,9 +72,7 @@ async function inspect(path: string): Promise<Found> {
   }
   if (stats.isSymbolicLink()) {
     const target = resolve(dirname(path), await readlink(path));
-    return basename(target) === SKILL_NAME && basename(dirname(target)) === "skills" && (await linksIntoPlugin(target))
-      ? { kind: "link" }
-      : { kind: "other" };
+    return basename(target) === SKILL_NAME && basename(dirname(target)) === "skills" && (await linksIntoPlugin(target)) ? { kind: "link" } : { kind: "other" };
   }
   const entries = stats.isDirectory() ? await readdir(path).catch(() => null) : null;
   if (!entries) return { kind: "other" };
