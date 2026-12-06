@@ -11,7 +11,7 @@ import type { AgentToolContext, PluginHandlerContext } from "@getpaseo/plugin/se
 import { parseProgress, reduceProgress } from "../shared/dashboard.ts";
 import { parseWorkspaceId } from "../shared/workspace.ts";
 import { runCli } from "./cli.ts";
-import { handleGetAttention, handleGetDashboard, handleMarkPanelOpened, handleSetHistoryFolder } from "./dashboard.ts";
+import { handleGetAttention, handleGetDashboard, handleSetHistoryFolder } from "./dashboard.ts";
 import { previewDeliverable } from "./open.ts";
 import { panelDashboardAt } from "./paths.ts";
 import { outsideDirectory } from "./progress-file.ts";
@@ -85,10 +85,10 @@ test("two workspaces on one folder each keep their own run, in one file", async 
   assert.deepEqual((await readdir(outsideDirectory(f.directory))).toSorted(), ["progress.jsonl"], "no folder per workspace");
 });
 
-function versionAsOf1_16_3(text: string, shownFile: string): string {
-  const read = { configured: true, dashboard: reduceProgress(parseProgress(text), new Date()).dashboard, panelOpened: false };
+function plainFileVersion(text: string, shownFile: string): string {
+  const read = { configured: true, dashboard: reduceProgress(parseProgress(text), new Date()).dashboard };
   return createHash("sha1")
-    .update(JSON.stringify(read) + JSON.stringify([false, shownFile, null, true, ""]))
+    .update(JSON.stringify(read) + JSON.stringify([shownFile, null, true, ""]))
     .digest("base64url");
 }
 
@@ -96,7 +96,7 @@ test("a run from before the update shows in every workspace, and an open panel d
   const f = await folder(t);
   await f.run(null, "start", "Old run");
   await f.run(null, "ticket", "add", "Ticket 01: Login", "--estimate", "30");
-  const before = versionAsOf1_16_3(await readFile(f.file, "utf8"), (await f.dashboard(A)).file);
+  const before = plainFileVersion(await readFile(f.file, "utf8"), (await f.dashboard(A)).file);
 
   for (const workspace of [A, B, NOT_A_WORKSPACE_ID]) {
     assert.equal(await f.title(workspace), "Old run");
@@ -148,7 +148,6 @@ test("a finished old run leaves the workspaces without lines once any workspace 
     questions: 0,
     stuck: 0,
     run: "closed",
-    panelOpened: false,
   });
   assert.equal(await f.title(NOT_A_WORKSPACE_ID), "Old run", "the folder's own dashboard still shows it");
 });
@@ -237,12 +236,4 @@ test("each workspace's run saves to its own history file", async (t) => {
       [A, "activity.add"],
     ],
   );
-});
-
-test("opening the panel in one workspace counts for the folder", async (t) => {
-  const f = await folder(t);
-  await f.run(A, "start", "Run in A");
-  await f.run(B, "start", "Run in B");
-  await handleMarkPanelOpened({ workspaceId: A, workspaceDirectory: f.directory }, context);
-  assert.equal((await handleGetAttention({ workspaceId: B, workspaceDirectory: f.directory }, context)).panelOpened, true);
 });

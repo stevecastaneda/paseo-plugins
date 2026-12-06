@@ -275,7 +275,6 @@ test("pill icons update same-mode titles and labels without extra polls and igno
       questions: attention ? 2 : 0,
       stuck: attention ? 1 : 0,
       run: "ticketsLeft",
-      panelOpened: attention,
     };
     const stop = h.load("client/pills.tsx").contributePills(h.client);
     h.agents.bootstrap([{ agent: { id: "a", workspaceId: "w" } }]);

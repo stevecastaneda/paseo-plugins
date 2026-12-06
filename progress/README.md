@@ -24,9 +24,9 @@ The panel lives in Explorer, beside the agent chat, so you can watch both. Open 
 
 <img src="images/4-pill.png" alt="The pill above the message box, showing two questions waiting" width="600">
 
-On phones, Progress opens in Explorer too. On any phone, the pill stays above the message box while a run is open, so there's always a way in. SVG files, videos and PDFs preview on desktop and in Paseo's web app. On phones, videos and PDFs open on the daemon host, and an SVG file copies its path. A PDF in the Deliverables tab also has a button beside Copy that opens it in a Paseo tab, which is where it shows on an iPhone or iPad.
+On phones, Progress opens in Explorer too. In Paseo's iPhone and Android apps, the pill stays above the message box while a run is open, so there's always a way in. SVG files, videos and PDFs preview on desktop and in Paseo's web app. On phones, videos and PDFs open on the daemon host, and an SVG file copies its path. A PDF in the Deliverables tab also has a button beside Copy that opens it in a Paseo tab, which is where it shows on an iPhone or iPad.
 
-The first time a run starts in a worktree whose Progress panel has never been opened, the pill reads **Progress** instead; pressing it opens the panel. Its icon spins while an agent in the worktree is running and tickets are left, and shows a checklist otherwise. The pill above the message box on phones uses the same icon. Once the panel has been opened there, the plugin writes an empty `progress-panel-opened` file next to the progress file and the nudge never comes back, even for later runs. It doesn't open the panel by itself because Paseo switches to a workspace to open its panel, which would pull you away from whatever you're looking at.
+While a run is open and nothing is waiting on you, the pill reads **Progress** whenever the panel is out of sight; pressing it opens the panel. It goes away while the panel is on screen and comes back when you close Explorer or switch to another tab. This works in the desktop app and in a web browser, a phone's browser included. Its icon spins while an agent in the worktree is running and tickets are left, and shows a checklist otherwise. Questions and stuck items take the pill over whether the panel is on screen or not. Once the run finishes with nothing waiting, there's no pill. It doesn't open the panel by itself because Paseo switches to a workspace to open its panel, which would pull you away from whatever you're looking at.
 
 ## Install
 
@@ -76,7 +76,7 @@ Paseo can open several workspaces on one folder, and each one gets its own dashb
 
 ### Saving run history to the repo
 
-If you want to keep runs, at the bottom of the panel press **Save to repo…** and pick a folder (or name a new one). From then on, each run is saved as its own file there, like `history/20261001-064512-export-feature.jsonl`, and updated as the run goes. Commit them like any other file. One file per run means two branches never write the same file, so merges don't conflict. The lock and the panel marker never go there.
+If you want to keep runs, at the bottom of the panel press **Save to repo…** and pick a folder (or name a new one). From then on, each run is saved as its own file there, like `history/20261001-064512-export-feature.jsonl`, and updated as the run goes. Commit them like any other file. One file per run means two branches never write the same file, so merges don't conflict. The lock never goes there.
 
 The choice covers every worktree of the repo and is kept in the repo's local git config (`paseo-progress.saveRuns`), which nothing commits. **Change…** picks another folder for future runs; **Stop saving** turns it off. Files already saved are never moved or deleted.
 
@@ -178,7 +178,8 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 - `paseo-progress` run from a shell outside Paseo belongs to no workspace. It records on the folder's dashboard, which a workspace stops showing once one of its agents records something.
 - A question asked before 1.17.0 in a run two workspaces shared shows only in the workspace that carries the run on. An answer sent from there doesn't reach an agent in the other workspace, so answer that agent in its own chat.
 - Progress folders outside the repo stay behind when a worktree is deleted. They're small, and you can delete them from `~/.local/state/paseo-progress/`.
-- Paseo can't open a panel without switching you to its workspace. So a new run shows a "Progress" pill, and you open the panel yourself.
+- Paseo can't open a panel without switching you to its workspace. So an open run shows a "Progress" pill while the panel is out of sight, and you open the panel yourself.
+- Paseo's iPhone and Android apps don't let Progress tell whether its panel is on screen, so there the "Progress" pill stays while a run is open, even with the panel showing.
 - Pills check busy worktrees every 5 seconds and quiet ones every 30. In a quiet worktree, a new question can take up to half a minute to show.
 - Previews cover images up to 10 MB, videos up to 200 MB and PDFs up to 100 MB (desktop and web apps only), the first 256 KB of a text file, and the first 500 items in a folder. The folder list leaves out hidden files. Audio files open in their default app, and other files copy their path. A video the app can't decode shows the player's error, and **Open** still works.
 - Sending right away joins a running turn on providers that can take a message mid-turn, like Claude Code and Codex. On others it interrupts the turn, as sending from the message box can. Either way, an answer waits while the agent is asking you for a permission.
