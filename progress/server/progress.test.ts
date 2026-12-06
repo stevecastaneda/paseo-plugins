@@ -1564,13 +1564,24 @@ async function runShow(w: Awaited<ReturnType<typeof worktree>>, minute: number) 
   return { code, text: output.join("\n") };
 }
 
+test("the CLI points to the panel without installing a launcher", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "progress-cli-home-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
+  const invoke = (...args: string[]) => promisify(execFile)(process.execPath, [cli, ...args], {
+    cwd: home, env: { ...process.env, HOME: home, USERPROFILE: home },
+  });
+  assert.doesNotMatch((await invoke("--help")).stdout, /install-launcher/);
+  for (const args of [[], ["example-command"], ["--help"]]) {
+    await assert.rejects(invoke("install-launcher", ...args), { code: 1, stdout: /Install command in the Progress panel/ });
+  }
+  assert.deepEqual(await readdir(home), []);
+});
+
 test("the launcher runs the command from the plugin folder Paseo reports", async (t) => {
   const w = await worktree(t);
   const target = join(w.directory, "bin", "paseo-progress");
-  assert.equal(await runCli(["install-launcher", target], { workspace: null, cwd: w.directory, out: () => {} }), 0);
-  const output: string[] = [];
-  await runCli(["install-launcher", target], { workspace: null, cwd: w.directory, out: (line) => output.push(line) });
-  assert.match(output[0], /already current/);
+  assert.equal(await installLauncher(target), true);
   const pluginDir = fileURLToPath(new URL("..", import.meta.url));
   const { stdout } = await promisify(execFile)(target, ["start", "Via launcher"], {
     cwd: w.directory,

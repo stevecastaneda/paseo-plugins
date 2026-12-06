@@ -42,14 +42,7 @@ You can skip the command: turn on Paseo tools and agents get the Progress tools 
 
 To install the `paseo-progress` command agents run, open **Progress** from Command Center and press **Install command** in the banner. It adds one file, `~/.local/bin/paseo-progress`, on the machine running the Paseo daemon, and the banner disappears once agents can run it. On Windows it also adds `paseo-progress.cmd` next to it, because PowerShell and cmd only run files with an extension like `.cmd`. The plugin writes nothing until you press it, and it never replaces a file something else put at that path.
 
-To install from a terminal instead, or to put the command somewhere else:
-
-```sh
-dir="$(paseo plugin ls progress --json | node -pe 'JSON.parse(require("fs").readFileSync(0))[0].path')"
-node "$([ -f "$dir/dist/server/cli.js" ] && echo "$dir/dist/server/cli.js" || echo "$dir/server/cli.ts")" install-launcher [path]
-```
-
-If `paseo` isn't on your `PATH`, use `/Applications/Paseo.app/Contents/Resources/bin/paseo`. The command doesn't name a plugin folder: each run asks Paseo (`paseo plugin ls`) which copy of the plugin it is running and runs that copy, so it keeps working after updates and `npm run dev` switches. The npm package carries the command as one JavaScript file in `dist/`, built with esbuild when publishing, because Node won't run TypeScript from `node_modules`. That file includes zod (MIT), so installing the plugin downloads no other packages.
+The panel is the only installer. The former `install-launcher [path]` command no longer writes files. Existing launchers still work: each run asks Paseo (`paseo plugin ls`) which copy of the plugin it is running and runs that copy, so it keeps working after updates and `npm run dev` switches. The npm package carries the command as one JavaScript file in `dist/`, built with esbuild when publishing, because Node won't run TypeScript from `node_modules`. That file includes zod (MIT), so installing the plugin downloads no other packages.
 
 The command, and **Install skill** in the panel, look for Paseo's own command in this order:
 
@@ -189,7 +182,9 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 
 ## Changelog
 
-### 1.21.0
+### 2.0.0
+
+- [Improved] **Install the command from the panel.** Use **Install command** in Progress. The CLI no longer installs launchers at custom paths; existing launchers need no changes.
 
 - [Fixed] **The Progress pill comes back.** On desktop and in browsers, an unfinished run's entry returns when you close or hide the panel, or switch to another Explorer tab. Questions and stuck items still take priority, and native phones keep their one-tap entry.
 - [Improved] **Each client follows its own panel.** Needs Paseo 0.19 or later. The pill follows the panel's visibility on each client instead of treating an earlier visit as permanent dismissal.

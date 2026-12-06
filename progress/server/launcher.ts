@@ -128,11 +128,11 @@ async function fileStates(path: string, platform: NodeJS.Platform) {
 export async function installLauncher(path: string, platform: NodeJS.Platform = process.platform): Promise<boolean> {
   const files = await fileStates(path, platform);
   const foreign = files.find((file) => file.state === "foreign");
-  if (foreign) throw new Error(`${foreign.path} already exists and was not written by this plugin. Move it, or pass another path.`);
+  if (foreign) throw new Error(`${foreign.path} already exists and was not written by this plugin. It was left untouched.`);
   let wrote = false;
   for (const file of files) {
     if (file.state === "current") continue;
-    await writeFileIn(dirname(file.path), basename(file.path), file.content, { executable: true });
+    await writeFileIn(dirname(file.path), basename(file.path), file.content, { atomic: true, executable: true });
     wrote = true;
   }
   return wrote;
