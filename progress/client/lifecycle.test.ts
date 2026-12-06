@@ -83,7 +83,7 @@ test("the panel polls only once the workspace directory is known and shares one 
 test("an unchanged reply keeps the dashboard the panel already has", async () => {
   const h = clientHarness(directory);
   const { dashboardQueryOptions } = h.load("client/dashboard-query.ts");
-  const held = { configured: true, dashboard: {}, panelOpened: true, version: "v1" };
+  const held = { configured: true, dashboard: {}, version: "v1" };
   const sent: Array<{ since?: string }> = [];
   const fetchDashboard = async (input: { since?: string }) => {
     sent.push(input);
@@ -117,57 +117,44 @@ test("the clipboard and its confirmation use the same displayed reference and us
   assert.equal(writes.length, 4);
 });
 
-function attentionWith(questions: number, stuck: number, run: { open?: boolean; panelOpened?: boolean } = {}) {
-  return { configured: true, questions, stuck, run: run.open ? "ticketsLeft" : "closed", panelOpened: run.panelOpened ?? false };
+function attentionWith(questions: number, stuck: number, run: { open?: boolean } = {}) {
+  return { configured: true, questions, stuck, run: run.open ? "ticketsLeft" : "closed" };
 }
 
-function report(questions: number, stuck: number, run: "closed" | "ticketsLeft" | "ticketsSettled", panelOpened: boolean) {
-  return { configured: true, questions, stuck, run, panelOpened };
+function report(questions: number, stuck: number, run: "closed" | "ticketsLeft" | "ticketsSettled") {
+  return { configured: true, questions, stuck, run };
 }
 
-function openRun(panelOpened: boolean, questions = 0) {
-  return attentionWith(questions, 0, { open: true, panelOpened });
+function openRun(questions = 0) {
+  return attentionWith(questions, 0, { open: true });
 }
 
 test("one rule decides what the pill shows, its icon, and whether pressing it opens the popover", () => {
   const { pillFor, isIdle } = clientHarness(directory).load("client/pill-state.ts");
-  const desktop = { phone: false, running: true, panelVisible: false };
-  const desktopQuiet = { ...desktop, running: false };
-  const visible = { ...desktop, panelVisible: true };
-  const phone = { phone: true, running: true, panelVisible: true };
-  const phoneQuiet = { ...phone, running: false };
-  const cases: Array<[string, unknown, typeof desktop, unknown]> = [
-    ["no progress file", { ...report(2, 1, "ticketsLeft", false), configured: false }, desktop, null],
-    ["questions and stuck", report(2, 1, "ticketsLeft", true), desktop, { mode: "attention", label: "2Q · 1 stuck", icon: "stuck" }],
-    ["questions only keep the full word", report(12, 0, "ticketsLeft", true), desktop, { mode: "attention", label: "12 questions", icon: "questions" }],
-    ["stuck only", report(0, 2, "ticketsLeft", true), desktop, { mode: "attention", label: "2 stuck", icon: "stuck" }],
-    ["one question, even after the run closed", report(1, 0, "closed", true), desktop, { mode: "attention", label: "1 question", icon: "questions" }],
-    ["a new run's panel never opened, agent working", report(0, 0, "ticketsLeft", false), desktop, { mode: "started", label: "Progress", icon: "working" }],
-    [
-      "a new run's panel never opened, agent stopped",
-      report(0, 0, "ticketsLeft", false),
-      desktopQuiet,
-      { mode: "started", label: "Progress", icon: "checklist" },
-    ],
-    ["every ticket settled, agent still running", report(0, 0, "ticketsSettled", false), desktop, { mode: "started", label: "Progress", icon: "checklist" }],
-    ["a finished run never nudges", report(0, 0, "closed", false), desktop, null],
-    ["panel opened before, but now hidden", report(0, 0, "ticketsLeft", true), desktop, { mode: "open", label: "Progress", icon: "working" }],
-    ["settled but unfinished run can still be opened", report(0, 0, "ticketsSettled", true), desktop, { mode: "open", label: "Progress", icon: "checklist" }],
-    ["panel currently visible", report(0, 0, "ticketsLeft", true), visible, null],
-    ["visibility wins before the opened marker is saved", report(0, 0, "ticketsLeft", false), visible, null],
-    ["visible panel does not hide attention", report(2, 1, "closed", true), visible, { mode: "attention", label: "2Q · 1 stuck", icon: "stuck" }],
-    ["panel opened, a phone needs the way in", report(0, 0, "ticketsLeft", true), phone, { mode: "open", label: "Progress", icon: "working" }],
-    ["a phone while the agent is stopped", report(0, 0, "ticketsLeft", true), phoneQuiet, { mode: "open", label: "Progress", icon: "checklist" }],
-    ["a phone once every ticket is settled", report(0, 0, "ticketsSettled", true), phone, { mode: "open", label: "Progress", icon: "checklist" }],
-    ["a phone after the run finished", report(0, 0, "closed", true), phone, null],
+  const working = { panelShowing: false, running: true };
+  const quiet = { panelShowing: false, running: false };
+  const onScreen = { panelShowing: true, running: true };
+  type Workspace = { panelShowing: boolean; running: boolean };
+  const cases: Array<[string, unknown, Workspace, unknown]> = [
+    ["no progress file", { ...report(2, 1, "ticketsLeft"), configured: false }, working, null],
+    ["questions and stuck", report(2, 1, "ticketsLeft"), working, { mode: "attention", label: "2Q · 1 stuck", icon: "stuck" }],
+    ["questions only keep the full word", report(12, 0, "ticketsLeft"), working, { mode: "attention", label: "12 questions", icon: "questions" }],
+    ["stuck only", report(0, 2, "ticketsLeft"), working, { mode: "attention", label: "2 stuck", icon: "stuck" }],
+    ["one question, even after the run closed", report(1, 0, "closed"), working, { mode: "attention", label: "1 question", icon: "questions" }],
+    ["questions even while the panel is on screen", report(1, 0, "ticketsLeft"), onScreen, { mode: "attention", label: "1 question", icon: "questions" }],
+    ["an open run, panel out of sight, agent working", report(0, 0, "ticketsLeft"), working, { mode: "open", label: "Progress", icon: "working" }],
+    ["an open run, panel out of sight, agent stopped", report(0, 0, "ticketsLeft"), quiet, { mode: "open", label: "Progress", icon: "checklist" }],
+    ["every ticket settled, agent still running", report(0, 0, "ticketsSettled"), working, { mode: "open", label: "Progress", icon: "checklist" }],
+    ["the panel is on screen", report(0, 0, "ticketsLeft"), onScreen, null],
+    ["a finished run", report(0, 0, "closed"), working, null],
   ];
   for (const [name, input, workspace, expected] of cases) {
     assert.deepEqual(JSON.parse(JSON.stringify(pillFor(input, workspace))), expected, name);
   }
-  assert.equal(pillFor(undefined, desktop), null, "not read yet");
-  assert.equal(isIdle(report(0, 0, "closed", true)), true);
-  assert.equal(isIdle(report(0, 0, "ticketsSettled", true)), false, "a settled run isn't finished yet");
-  assert.equal(isIdle(report(1, 0, "closed", true)), false, "a question left on a closed run still counts");
+  assert.equal(pillFor(undefined, working), null, "not read yet");
+  assert.equal(isIdle(report(0, 0, "closed")), true);
+  assert.equal(isIdle(report(0, 0, "ticketsSettled")), false, "a settled run isn't finished yet");
+  assert.equal(isIdle(report(1, 0, "closed")), false, "a question left on a closed run still counts");
 });
 
 test("an agent's composer shows a pill while its workspace has questions waiting or something stuck", async () => {
@@ -212,7 +199,7 @@ test("an agent's composer shows a pill while its workspace has questions waiting
 
 test("a workspace without a progress file never shows a pill", async () => {
   const h = clientHarness(directory);
-  h.responses["progress.attention"] = { configured: false, questions: 0, stuck: 0, run: "closed", panelOpened: false };
+  h.responses["progress.attention"] = { configured: false, questions: 0, stuck: 0, run: "closed" };
   const stop = h.load("client/pills.tsx").contributePills(h.client);
   h.agents.bootstrap([{ agent: { id: "a", workspaceId: "w" } }]);
   h.workspaces.bootstrap([{ id: "w", workspaceDirectory: "/w", projectRootPath: "/w" }]);
@@ -224,7 +211,7 @@ test("a workspace without a progress file never shows a pill", async () => {
 test("a worktree with nothing going on is checked every 30 seconds instead of every 5", async () => {
   const h = clientHarness(directory);
   const { contributePills, PILL_POLL_MS, IDLE_POLL_EVERY } = h.load("client/pills.tsx");
-  h.responses["progress.attention"] = { configured: false, questions: 0, stuck: 0, run: "closed", panelOpened: false };
+  h.responses["progress.attention"] = { configured: false, questions: 0, stuck: 0, run: "closed" };
   const stop = contributePills(h.client);
   h.agents.bootstrap([{ agent: { id: "a", workspaceId: "w" } }]);
   h.workspaces.bootstrap([{ id: "w", workspaceDirectory: "/w", projectRootPath: "/w" }]);
@@ -252,7 +239,7 @@ test("an agent update checks a worktree whose last run is closed, so a new run's
   const realNow = Date.now;
   Date.now = () => realNow() + 60_000;
   try {
-    h.responses["progress.attention"] = attentionWith(1, 0, { open: true, panelOpened: true });
+    h.responses["progress.attention"] = attentionWith(1, 0, { open: true });
     h.agents.update({ kind: "upsert", agent: { id: "a", workspaceId: "w" } });
     await h.flush();
   } finally {
@@ -263,132 +250,85 @@ test("an agent update checks a worktree whose last run is closed, so a new run's
   stop();
 });
 
-test("a run restores its Progress pill when the panel is no longer visible", async () => {
-  const h = clientHarness(directory);
+async function pillsFor(platform: "web" | "ios" | "android" = "web") {
+  const h = clientHarness(directory, { "react-native": { Platform: { OS: platform } } });
   const { contributePills, PILL_POLL_MS } = h.load("client/pills.tsx");
-  const layout = h.client.workspaceLayout("w");
-  const hidden = layout.get();
-  const shown = {
-    ...hidden,
-    explorer: { visible: true },
-    panes: [{ id: "explorer", kind: "explorer", tabIds: ["progress-tab"], activeTabId: "progress-tab" }],
-    tabs: [{ id: "progress-tab", paneId: "explorer", panelId: "progress/progress" }],
-  };
-  h.responses["progress.attention"] = openRun(false);
+  const { panelShown } = h.load("client/panel-visibility.ts");
+  h.responses["progress.attention"] = openRun();
   const stop = contributePills(h.client);
   h.agents.bootstrap([{ agent: { id: "a", workspaceId: "w" } }]);
   h.workspaces.bootstrap([{ id: "w", workspaceDirectory: "/w", projectRootPath: "/w" }]);
   await h.flush();
-  const active = () => h.registrations.filter((entry) => !entry.removed) as unknown as Array<{ button: any }>;
-  assert.equal(active()[0]?.button.label, "Progress");
-  active()[0].button.behavior.onPress();
+  const label = () => (h.registrations.find((entry) => !entry.removed) as unknown as { button: any } | undefined)?.button.label ?? null;
+  const poll = async () => {
+    await h.tick(PILL_POLL_MS);
+    await h.flush();
+  };
+  return { h, stop, panelShown: panelShown as (workspaceId: string) => () => void, label, poll };
+}
+
+test("an open run shows a Progress pill whenever its panel is out of sight", async () => {
+  const { h, stop, panelShown, label, poll } = await pillsFor();
+  assert.equal(label(), "Progress");
+  (h.registrations.find((entry) => !entry.removed) as unknown as { button: any }).button.behavior.onPress();
   assert.deepEqual(
     JSON.parse(JSON.stringify(h.openedPanels)),
     [{ id: "progress", workspaceId: "w", location: "explorer" }],
     "pressing it opens the panel in Explorer",
   );
 
-  h.responses["progress.attention"] = openRun(false, 2);
-  await h.tick(PILL_POLL_MS);
-  await h.flush();
-  assert.equal(active()[0]?.button.label, "2 questions", "questions take the pill over");
-  h.responses["progress.attention"] = openRun(false);
-  await h.tick(PILL_POLL_MS);
-  await h.flush();
-  assert.equal(active()[0]?.button.label, "Progress", "and hand it back while the panel hasn't been opened");
+  const hide = panelShown("w");
+  assert.equal(label(), null, "gone as soon as the panel is on screen");
+  await poll();
+  assert.equal(label(), null, "and stays gone while it is");
+  hide();
+  assert.equal(label(), "Progress", "back as soon as the panel is out of sight");
+  hide();
+  assert.equal(label(), "Progress", "hiding the same panel twice counts once");
 
-  layout.set(shown);
-  assert.equal(active().length, 0, "opening the panel removes it at once");
-  h.responses["progress.attention"] = openRun(true);
-  await h.tick(PILL_POLL_MS);
-  await h.flush();
-  assert.equal(active().length, 0);
-  layout.set({ ...hidden, tabs: shown.tabs });
-  assert.equal(active()[0]?.button.label, "Progress", "hiding Explorer restores the pill even if its tab remains open");
-  layout.set(shown);
-  layout.set({ ...shown, panes: [{ ...shown.panes[0], activeTabId: "files" }] });
-  assert.equal(active()[0]?.button.label, "Progress", "switching to another Explorer tab restores the pill");
-  layout.set(shown);
-  h.responses["progress.attention"] = openRun(true, 2);
-  await h.tick(PILL_POLL_MS);
-  await h.flush();
-  assert.equal(active()[0]?.button.label, "2 questions", "attention is shown even with Progress visible");
+  const other = panelShown("elsewhere");
+  assert.equal(label(), "Progress", "a panel for another workspace doesn't count");
+  other();
+  stop();
+});
+
+test("the pill stays away while any of the workspace's panels is on screen", async () => {
+  const { stop, panelShown, label } = await pillsFor();
+  const explorer = panelShown("w");
+  const tab = panelShown("w");
+  explorer();
+  assert.equal(label(), null, "the tab is still showing");
+  tab();
+  assert.equal(label(), "Progress");
+  stop();
+});
+
+test("questions take the pill over while the panel is on screen, and a finished run shows nothing", async () => {
+  const { h, stop, panelShown, label, poll } = await pillsFor();
+  const hide = panelShown("w");
+  h.responses["progress.attention"] = openRun(2);
+  await poll();
+  assert.equal(label(), "2 questions");
+  h.responses["progress.attention"] = openRun();
+  await poll();
+  assert.equal(label(), null, "and hand it back to nothing while the panel is on screen");
+  hide();
   h.responses["progress.attention"] = attentionWith(0, 0);
-  await h.tick(PILL_POLL_MS);
-  await h.flush();
-  layout.set(hidden);
-  assert.equal(active().length, 0, "a finished run does not restore the ordinary pill");
+  await poll();
+  assert.equal(label(), null, "a finished run with nothing waiting");
   stop();
-  assert.equal(layout.listenerCount, 0);
 });
 
-test("layout visibility is per workspace, survives stale polls, and releases unused subscriptions", async () => {
-  const h = clientHarness(directory);
-  const { contributePills, PILL_POLL_MS } = h.load("client/pills.tsx");
-  h.responses["progress.attention"] = openRun(true);
-  const layout = h.client.workspaceLayout("w");
-  const hidden = layout.get();
-  const shown = {
-    ...hidden,
-    explorer: { visible: true },
-    panes: [{ id: "explorer", kind: "explorer", tabIds: ["p"], activeTabId: "p" }],
-    tabs: [{ id: "p", paneId: "explorer", panelId: "progress/progress" }],
-  };
-  layout.set(shown);
-  const stop = contributePills(h.client);
-  h.agents.bootstrap([
-    { agent: { id: "a", workspaceId: "w" } },
-    { agent: { id: "b", workspaceId: "w" } },
-    { agent: { id: "c", workspaceId: "other" } },
-  ]);
-  h.workspaces.bootstrap([
-    { id: "w", projectRootPath: "/w" },
-    { id: "other", projectRootPath: "/other" },
-  ]);
-  await h.flush();
-  const active = () => h.registrations.filter((entry) => !entry.removed).map((entry) => (entry as typeof entry & { agentId: string }).agentId).sort();
-  assert.deepEqual(active(), ["c"], "initial snapshot hides only this workspace's pill");
-  assert.equal(layout.listenerCount, 1, "two agents share one layout subscription");
-  let finishPoll: (result: unknown) => void = () => {};
-  h.responses["progress.attention"] = new Promise((resolve) => { finishPoll = resolve; });
-  await h.tick(PILL_POLL_MS);
-  layout.set(hidden);
-  assert.deepEqual(active(), ["a", "b", "c"], "closing the tab restores pills without waiting for a poll");
-  finishPoll(openRun(true));
-  await h.flush();
-  assert.deepEqual(active(), ["a", "b", "c"], "a late historical marker cannot suppress the restored pills");
-  layout.set({ ...shown, tabs: [{ ...shown.tabs[0], panelId: "another-plugin/progress" }] });
-  assert.deepEqual(active(), ["a", "b", "c"], "another plugin's identically named panel is not Progress");
-  layout.set(shown);
-  assert.deepEqual(active(), ["c"]);
-  h.agents.update({ kind: "remove", agentId: "a" });
-  assert.equal(layout.listenerCount, 1);
-  h.agents.update({ kind: "remove", agentId: "b" });
-  assert.equal(layout.listenerCount, 0, "last agent removal releases the layout");
-  h.agents.reconnect([{ agent: { id: "a", workspaceId: "w" } }]);
-  assert.equal(layout.listenerCount, 1);
-  assert.equal(h.client.workspaceLayout("other").listenerCount, 0);
-  h.workspaces.reconnect([]);
-  assert.equal(layout.listenerCount, 0, "workspace removal on reconnect releases the layout");
-  assert.deepEqual(active(), []);
-  stop();
-  assert.equal(h.timers.size, 0);
-});
-
-for (const os of ["ios", "android"]) test(`on ${os}, an open run keeps a Progress pill that opens the panel in Explorer`, async () => {
-  const h = clientHarness(directory, { "react-native": { Platform: { OS: os } } });
-  const { contributePills } = h.load("client/pills.tsx");
-  h.responses["progress.attention"] = attentionWith(0, 0, { open: true, panelOpened: true });
-  const stop = contributePills(h.client);
-  h.agents.bootstrap([{ agent: { id: "a", workspaceId: "w" } }]);
-  h.workspaces.bootstrap([{ id: "w", workspaceDirectory: "/w", projectRootPath: "/w" }]);
-  await h.flush();
-  const active = () => h.registrations.filter((entry) => !entry.removed) as unknown as Array<{ button: any }>;
-  assert.equal(active()[0]?.button.label, "Progress", "shown even after the panel has been opened");
-  active()[0].button.behavior.onPress();
-  assert.deepEqual(JSON.parse(JSON.stringify(h.openedPanels)), [{ id: "progress", workspaceId: "w", location: "explorer" }]);
-  stop();
-});
+for (const platform of ["ios", "android"] as const) {
+  test(`on ${platform}, an open run keeps a Progress pill even while the panel is on screen`, async () => {
+    const { h, stop, panelShown, label } = await pillsFor(platform);
+    panelShown("w");
+    assert.equal(label(), "Progress", "native can't tell when the panel is out of sight");
+    (h.registrations.find((entry) => !entry.removed) as unknown as { button: any }).button.behavior.onPress();
+    assert.deepEqual(JSON.parse(JSON.stringify(h.openedPanels)), [{ id: "progress", workspaceId: "w", location: "explorer" }]);
+    stop();
+  });
+}
 
 test("local deliverable paths resolve against the workspace directory", () => {
   const h = clientHarness(directory, { "@getpaseo/plugin/client/ui": {} });

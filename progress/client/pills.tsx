@@ -1,10 +1,11 @@
-import type { PluginButtonContentProps, PluginButtonIconProps, PluginButtonRegistration, PluginClientContext, PluginWorkspaceLayout } from "@getpaseo/plugin/client";
+import type { PluginButtonContentProps, PluginButtonIconProps, PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import React, { useEffect, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { type AttentionResult, getAttention } from "../shared/rpc";
 import { isIdle, type Pill, pillFor } from "./pill-state";
 import { observeDirectory, type PaseoAgentUpdate, type PaseoWorkspaceUpdate } from "./directory";
+import { isPanelShowing, onPanelVisibility } from "./panel-visibility";
 import { IconSwap } from "./motion";
 import { Spinner } from "./spinner";
 import { messagesFor, resolveLocale } from "./i18n";
@@ -30,24 +31,19 @@ function directoryOf(workspace: Workspace): string {
 // A pill above the message box for every agent whose workspace has something
 // to show; pill-state.ts decides what. Questions or something stuck open a
 // popover with the questions, their Copy buttons and a way into the panel.
-// The other pills open the panel, and return when it is hidden or closed.
+// The other pills open the panel. Paseo can't open a panel without switching
+// to its workspace, so the pill is a way in rather than opening the panel on
+// its own.
 export function contributePills(client: PluginClientContext) {
   const workspaces = new Map<string, string>();
   // The last report per workspace; pillFor turns it into what the pill shows.
   const reports = new Map<string, AttentionResult>();
   const running = new Set<string>();
   let locale = resolveLocale("system");
-  const phone = Platform.OS !== "web";
-  const layouts = new Map<string, { layout: PluginWorkspaceLayout; stop: () => void }>();
-  const pillOf = (workspaceId: string) => {
-    const state = layouts.get(workspaceId)?.layout.get();
-    // Hidden Explorer tabs remain in `tabs`; only a visible pane's active tab
-    // means the panel is showing. Progress uses the runtime ID `progress`.
-    const panelVisible = state?.panes.some((pane) =>
-      state.tabs.some((tab) => tab.id === pane.activeTabId && tab.panelId === "progress/progress"),
-    ) ?? false;
-    return pillFor(reports.get(workspaceId), { phone, panelVisible, running: running.has(workspaceId) }, messagesFor(locale));
-  };
+  // Only web can tell when a panel is out of sight (see panel-visibility.ts).
+  const web = Platform.OS === "web";
+  const pillOf = (workspaceId: string) =>
+    pillFor(reports.get(workspaceId), { panelShowing: web && isPanelShowing(workspaceId), running: running.has(workspaceId) }, messagesFor(locale));
   const listeners = new Set<() => void>();
   const pills = new Map<string, { workspaceId: string; label: string; title: string; mode: Pill["mode"]; pill: PluginButtonRegistration }>();
   const pending = new Set<string>();
@@ -117,29 +113,8 @@ export function contributePills(client: PluginClientContext) {
     );
   }
 
-  // One client-local layout subscription per watched workspace, shared by its
-  // agents. Native phones keep their entry regardless of panel visibility.
-  const syncLayouts = () => {
-    const wanted = phone ? new Set<string>() : watched();
-    for (const [id, entry] of layouts) {
-      if (!wanted.has(id)) {
-        entry.stop();
-        layouts.delete(id);
-      }
-    }
-    for (const id of wanted) {
-      if (layouts.has(id)) continue;
-      const layout = client.workspaceLayout(id);
-      const stop = layout.subscribe(() => {
-        redrawIcons();
-        publish();
-      });
-      layouts.set(id, { layout, stop });
-    }
-  };
   const publish = () => {
     if (stopped) return;
-    syncLayouts();
     const seen = new Set<string>();
     for (const agent of agents) {
       const workspaceId = agent.workspaceId;
@@ -281,14 +256,17 @@ export function contributePills(client: PluginClientContext) {
       publish();
     },
   });
+  const stopVisibility = onPanelVisibility(() => {
+    redrawIcons();
+    publish();
+  });
   timer = setTimeout(sync, PILL_POLL_MS);
 
   return () => {
     stopped = true;
     stopWorkspaces();
     stopAgents();
-    for (const entry of layouts.values()) entry.stop();
-    layouts.clear();
+    stopVisibility();
     if (timer) clearTimeout(timer);
     for (const { pill } of pills.values()) pill.remove();
     pills.clear();

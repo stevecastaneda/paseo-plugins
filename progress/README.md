@@ -2,7 +2,7 @@
 
 # Progress
 
-A plugin for Paseo 0.19 and later that gives each Paseo workspace a live progress dashboard. Agents record progress with the Progress tools Paseo hands them, or with the `paseo-progress` command. Each change adds one line to the worktree's progress file. That file lives outside the repo, so git never sees it. The **Progress** panel draws the dashboard from that file and updates by itself.
+A plugin for Paseo 0.16 and later that gives each Paseo workspace a live progress dashboard. Agents record progress with the Progress tools Paseo hands them, or with the `paseo-progress` command. Each change adds one line to the worktree's progress file. That file lives outside the repo, so git never sees it. The **Progress** panel draws the dashboard from that file and updates by itself.
 
 <img src="images/1-panel.png" alt="The Progress panel in Explorer" width="440">
 
@@ -26,7 +26,7 @@ The panel lives in Explorer, beside the agent chat, so you can watch both. Open 
 
 On phones, Progress opens in Explorer too. In the native iOS and Android apps, the pill stays above the message box while a run is open, so there's always a way in. Phone browsers follow the desktop rule below. Deliverables and question attachments open only when you select them. PDFs and videos can be previewed in the desktop and web apps, not in native iOS and Android.
 
-While a run is unfinished and nothing needs attention, the pill reads **Progress**; pressing it opens the panel. On desktop and in browsers, it hides only while Progress is the active tab in a visible pane. Closing the panel, hiding Explorer, or switching Explorer to another tab brings it back immediately. Opening the panel on another client does not hide this client's entry. Its icon spins while an agent in the worktree is running and tickets are left, and shows a checklist otherwise. Settling every ticket still leaves the entry available until the run is finished. Questions and stuck items always take priority, even when the panel is visible or the run has finished. The saved `progress-panel-opened` marker is retained for compatibility, but no longer permanently suppresses the entry. The plugin never opens the panel by itself.
+While a run is open and nothing is waiting on you, the pill reads **Progress** whenever the panel is out of sight. Pressing it opens the panel. The pill goes away while the panel is on screen and comes back when you close Explorer or switch to another tab. This works in the desktop app and in a web browser, a phone's browser included. Its icon spins while an agent in the worktree is running and tickets are left, and shows a checklist otherwise. Questions and stuck items take the pill over whether the panel is on screen or not. Once the run finishes with nothing waiting, there's no pill. It doesn't open the panel by itself because Paseo switches to a workspace to open its panel, which would pull you away from whatever you're looking at.
 
 ## Install
 
@@ -69,7 +69,7 @@ Paseo can open several workspaces on one folder, and each one gets its own dashb
 
 ### Saving run history to the repo
 
-If you want to keep runs, at the bottom of the panel press **Save to repo…** and pick a folder (or name a new one). The picker explains that choosing a folder writes `paseo-progress.saveRuns` in the repo's `.git/config`. From then on, each run is saved as its own file there, like `history/20261001-064512-export-feature.jsonl`, and updated as the run goes. Commit them like any other file. The lock and the panel marker never go there.
+If you want to keep runs, at the bottom of the panel press **Save to repo…** and pick a folder (or name a new one). The picker explains that choosing a folder writes `paseo-progress.saveRuns` in the repo's `.git/config`. From then on, each run is saved as its own file there, like `history/20261001-064512-export-feature.jsonl`, and updated as the run goes. Commit them like any other file. The lock never goes there.
 
 The choice covers every worktree of the repo and is kept in the repo's local git config, which nothing commits. **Change…** picks another folder for future exports; **Stop saving** removes the setting for all worktrees. Files already saved are never moved or deleted.
 
@@ -178,7 +178,8 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 - `paseo-progress` run from a shell outside Paseo belongs to no workspace. It records on the folder's dashboard, which a workspace stops showing once one of its agents records something.
 - A question asked before 1.17.0 in a run two workspaces shared shows only in the workspace that carries the run on. An answer sent from there doesn't reach an agent in the other workspace, so answer that agent in its own chat.
 - Progress folders outside the repo stay behind when a worktree is deleted. They're small, and you can delete them from `~/.local/state/paseo-progress/`.
-- Paseo can't open a panel without switching you to its workspace. So a new run shows a "Progress" pill, and you open the panel yourself.
+- Paseo can't open a panel without switching you to its workspace. So an open run shows a "Progress" pill while the panel is out of sight, and you open the panel yourself.
+- Paseo's iPhone and Android apps don't let Progress tell whether its panel is on screen, so there the "Progress" pill stays while a run is open, even with the panel showing.
 - Pills check busy worktrees every 5 seconds and quiet ones every 30. In a quiet worktree, a new question can take up to half a minute to show.
 - Previews cover images up to 10 MB, videos up to 200 MB and PDFs up to 100 MB (desktop and web apps only), the first 256 KB of a text file, and the first 500 items in a folder. The folder list leaves out hidden files. Unsupported files do not launch an app on the daemon host.
 - Sending right away joins a running turn on providers that can take a message mid-turn, like Claude Code and Codex. On others it interrupts the turn, as sending from the message box can. Either way, an answer waits while the agent is asking you for a permission.
@@ -198,8 +199,10 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 - [Fixed] **Open a file to read it.** Opening a ticket or question no longer requests the contents of its attachments. Select an eligible file to preview it inside Progress. HTML shows as source, and Markdown renders without loading images or following links; attachments no longer open in file tabs or default apps.
 - [Improved] **Install the command from the panel.** Use **Install command** in Progress. Agents run that launcher by its full path. The CLI no longer installs launchers at custom paths; existing launchers need no changes.
 - [Fixed] **Answer history names its source.** Progress marks choices and quoted replies recorded by an agent, including older entries. Agents can no longer replace a recorded answer.
-- [Fixed] **The Progress pill comes back.** On desktop and in browsers, an unfinished run's entry returns when you close or hide the panel, or switch to another Explorer tab. Questions and stuck items still take priority, and native phones keep their one-tap entry.
-- [Improved] **Each client follows its own panel.** Needs Paseo 0.19 or later. The pill follows the panel's visibility on each client instead of treating an earlier visit as permanent dismissal.
+
+### 1.20.2
+
+- [Fixed] **The Progress pill comes back when you close the panel.** On desktop and on the web, the pill above the message box used to disappear for good once you'd opened the panel. Now it shows whenever a run is open and the panel is out of sight, and it hides while the panel is on screen. That includes a phone's browser.
 
 ### 1.20.1
 

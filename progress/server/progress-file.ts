@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { access, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -13,7 +13,7 @@ import {
   type NextIds,
   type ParsedLine,
 } from "../shared/dashboard.ts";
-import { EVENT_VERSION, eventSchema, isProgressReport, PANEL_OPENED_NAME, PROGRESS_FILE_NAME, repeatKey, type ProgressEvent } from "../shared/events.ts";
+import { EVENT_VERSION, eventSchema, isProgressReport, PROGRESS_FILE_NAME, repeatKey, type ProgressEvent } from "../shared/events.ts";
 import type { WorkspaceId } from "../shared/workspace.ts";
 import { withLock } from "./lock.ts";
 import type { DashboardAt } from "./paths.ts";
@@ -30,7 +30,6 @@ export class InvalidEvent extends Error {}
 export interface ProgressRead {
   configured: boolean;
   dashboard: Dashboard;
-  panelOpened: boolean;
   file: string;
 }
 
@@ -88,8 +87,7 @@ export async function readProgress(at: DashboardAt, now = new Date()): Promise<P
   const store = findStore(at.root);
   const file = join(store.shown, PROGRESS_FILE_NAME);
   const parsed = await readParsed(store.directory);
-  const panelOpened = await exists(join(store.directory, PANEL_OPENED_NAME));
-  if (parsed === null) return { configured: false, dashboard: EMPTY_DASHBOARD, panelOpened, file };
+  if (parsed === null) return { configured: false, dashboard: EMPTY_DASHBOARD, file };
   const { shown } = viewOf(parsed, at.workspace);
   let cached = dashboards.get(shown);
   // A backwards clock jump must also re-evaluate stale/overdue state.
@@ -99,7 +97,7 @@ export async function readProgress(at: DashboardAt, now = new Date()): Promise<P
     dashboards.set(shown, cached);
   }
   const configured = shown.events.length > 0 || shown.issues.length > 0 || parsed.events.length === 0;
-  return { configured, dashboard: cached.dashboard, panelOpened, file };
+  return { configured, dashboard: cached.dashboard, file };
 }
 
 // The panel's token includes the recipient and all question content, not delivery or seal state.
@@ -227,10 +225,6 @@ function workspaceOf(line: string): WorkspaceId | undefined {
   }
 }
 
-export async function markPanelOpened(root: string): Promise<void> {
-  await writeFileIn(findStore(root).directory, PANEL_OPENED_NAME, "");
-}
-
 function workspaceView(file: ParsedFile, workspace: WorkspaceId | null): Views {
   const { events, issues } = file;
   const forks = new Map<WorkspaceId, ParsedLine>();
@@ -310,15 +304,6 @@ async function readParsed(directory: string): Promise<ParsedFile | null> {
   const parsed = parseFile(text);
   parsedFiles.set(directory, { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, ino: info.ino, parsed });
   return parsed;
-}
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function withoutUndefined<T extends object>(value: T): T {
