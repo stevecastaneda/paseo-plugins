@@ -281,7 +281,6 @@ test("a run restores its Progress pill when the panel is no longer visible", asy
   await h.flush();
   assert.equal(active()[0]?.button.label, "Progress", "and hand it back while the panel hasn't been opened");
 
-  h.load("client/panel-opened.ts").notePanelOpened("w");
   layout.set(shown);
   assert.equal(active().length, 0, "opening the panel removes it at once");
   h.responses["progress.attention"] = openRun(true);

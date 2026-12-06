@@ -68,7 +68,7 @@ export const cancelAnswer = defineRpc({
   output: z.object({}),
 });
 
-// Records that the Progress panel was opened, so the "Progress" pill goes away for good.
+// Retains the historical first-visit marker; current visibility belongs to each client.
 export const markPanelOpened = defineRpc({
   name: "progress.panel.opened",
   input: z.object({

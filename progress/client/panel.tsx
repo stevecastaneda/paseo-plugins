@@ -36,7 +36,6 @@ import { TicketDialogs } from "./ticket-dialog";
 import { PressableRow } from "./row";
 import { TabStrip } from "./tabs";
 import { ShowMoreRow, usePaged } from "./show-more";
-import { notePanelOpened } from "./panel-opened";
 import { NARROW_MAX, NarrowProvider, useNarrow } from "./narrow";
 import { errorText } from "./errors";
 import { useProgressLanguage } from "./language";
@@ -105,20 +104,16 @@ function WorkspaceProgress({ theme, workspaceId, host, layout, navigation, openS
   );
 }
 
-// Once a run exists, opening the panel retires the "Progress" pill for
-// this worktree, now and after restarts.
+// Remember the worktree's first visit. Each client tracks current visibility from its layout.
 function useMarkPanelOpened(workspaceId: string, directory: string | null, needed: boolean) {
   const mark = useRpc(markPanelOpened);
   const sent = useRef(false);
   useEffect(() => {
     if (!needed || !directory || sent.current) return;
     sent.current = true;
-    // Tell the pill only once the file exists, so its next poll agrees.
-    mark({ workspaceId, workspaceDirectory: directory })
-      .then(() => notePanelOpened(workspaceId))
-      .catch(() => {
-        sent.current = false;
-      });
+    mark({ workspaceId, workspaceDirectory: directory }).catch(() => {
+      sent.current = false;
+    });
   }, [needed, directory, workspaceId, mark]);
 }
 
