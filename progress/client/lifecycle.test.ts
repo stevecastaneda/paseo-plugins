@@ -115,11 +115,12 @@ function openRun(panelOpened: boolean, questions = 0) {
 
 test("one rule decides what the pill shows, its icon, and whether pressing it opens the popover", () => {
   const { pillFor, isIdle } = clientHarness(directory).load("client/pill-state.ts");
-  const desktop = { phone: false, running: true };
-  const desktopQuiet = { phone: false, running: false };
-  const phone = { phone: true, running: true };
-  const phoneQuiet = { phone: true, running: false };
-  const cases: Array<[string, unknown, { phone: boolean; running: boolean }, unknown]> = [
+  const desktop = { phone: false, running: true, panelVisible: false };
+  const desktopQuiet = { ...desktop, running: false };
+  const visible = { ...desktop, panelVisible: true };
+  const phone = { phone: true, running: true, panelVisible: true };
+  const phoneQuiet = { ...phone, running: false };
+  const cases: Array<[string, unknown, typeof desktop, unknown]> = [
     ["no progress file", { ...report(2, 1, "ticketsLeft", false), configured: false }, desktop, null],
     ["questions and stuck", report(2, 1, "ticketsLeft", true), desktop, { mode: "attention", label: "2Q · 1 stuck", icon: "stuck" }],
     ["questions only keep the full word", report(12, 0, "ticketsLeft", true), desktop, { mode: "attention", label: "12 questions", icon: "questions" }],
@@ -134,7 +135,11 @@ test("one rule decides what the pill shows, its icon, and whether pressing it op
     ],
     ["every ticket settled, agent still running", report(0, 0, "ticketsSettled", false), desktop, { mode: "started", label: "Progress", icon: "checklist" }],
     ["a finished run never nudges", report(0, 0, "closed", false), desktop, null],
-    ["panel opened, desktop has Explorer", report(0, 0, "ticketsLeft", true), desktop, null],
+    ["panel opened before, but now hidden", report(0, 0, "ticketsLeft", true), desktop, { mode: "open", label: "Progress", icon: "working" }],
+    ["settled but unfinished run can still be opened", report(0, 0, "ticketsSettled", true), desktop, { mode: "open", label: "Progress", icon: "checklist" }],
+    ["panel currently visible", report(0, 0, "ticketsLeft", true), visible, null],
+    ["visibility wins before the opened marker is saved", report(0, 0, "ticketsLeft", false), visible, null],
+    ["visible panel does not hide attention", report(2, 1, "closed", true), visible, { mode: "attention", label: "2Q · 1 stuck", icon: "stuck" }],
     ["panel opened, a phone needs the way in", report(0, 0, "ticketsLeft", true), phone, { mode: "open", label: "Progress", icon: "working" }],
     ["a phone while the agent is stopped", report(0, 0, "ticketsLeft", true), phoneQuiet, { mode: "open", label: "Progress", icon: "checklist" }],
     ["a phone once every ticket is settled", report(0, 0, "ticketsSettled", true), phone, { mode: "open", label: "Progress", icon: "checklist" }],
@@ -242,10 +247,17 @@ test("an agent update checks a worktree whose last run is closed, so a new run's
   stop();
 });
 
-test("a run shows a Progress pill until the panel is opened, then never again", async () => {
+test("a run restores its Progress pill when the panel is no longer visible", async () => {
   const h = clientHarness(directory);
   const { contributePills, PILL_POLL_MS } = h.load("client/pills.tsx");
-  const { notePanelOpened } = h.load("client/panel-opened.ts");
+  const layout = h.client.workspaceLayout("w");
+  const hidden = layout.get();
+  const shown = {
+    ...hidden,
+    explorer: { visible: true },
+    panes: [{ id: "explorer", kind: "explorer", tabIds: ["progress-tab"], activeTabId: "progress-tab" }],
+    tabs: [{ id: "progress-tab", paneId: "explorer", panelId: "progress/progress" }],
+  };
   h.responses["progress.attention"] = openRun(false);
   const stop = contributePills(h.client);
   h.agents.bootstrap([{ agent: { id: "a", workspaceId: "w" } }]);
@@ -269,17 +281,87 @@ test("a run shows a Progress pill until the panel is opened, then never again", 
   await h.flush();
   assert.equal(active()[0]?.button.label, "Progress", "and hand it back while the panel hasn't been opened");
 
-  notePanelOpened("w");
+  h.load("client/panel-opened.ts").notePanelOpened("w");
+  layout.set(shown);
   assert.equal(active().length, 0, "opening the panel removes it at once");
   h.responses["progress.attention"] = openRun(true);
   await h.tick(PILL_POLL_MS);
   await h.flush();
   assert.equal(active().length, 0);
+  layout.set({ ...hidden, tabs: shown.tabs });
+  assert.equal(active()[0]?.button.label, "Progress", "hiding Explorer restores the pill even if its tab remains open");
+  layout.set(shown);
+  layout.set({ ...shown, panes: [{ ...shown.panes[0], activeTabId: "files" }] });
+  assert.equal(active()[0]?.button.label, "Progress", "switching to another Explorer tab restores the pill");
+  layout.set(shown);
+  h.responses["progress.attention"] = openRun(true, 2);
+  await h.tick(PILL_POLL_MS);
+  await h.flush();
+  assert.equal(active()[0]?.button.label, "2 questions", "attention is shown even with Progress visible");
+  h.responses["progress.attention"] = attentionWith(0, 0);
+  await h.tick(PILL_POLL_MS);
+  await h.flush();
+  layout.set(hidden);
+  assert.equal(active().length, 0, "a finished run does not restore the ordinary pill");
   stop();
+  assert.equal(layout.listenerCount, 0);
 });
 
-test("on a phone, an open run keeps a Progress pill that opens the panel in Explorer", async () => {
-  const h = clientHarness(directory, { "react-native": { Platform: { OS: "ios" } } });
+test("layout visibility is per workspace, survives stale polls, and releases unused subscriptions", async () => {
+  const h = clientHarness(directory);
+  const { contributePills, PILL_POLL_MS } = h.load("client/pills.tsx");
+  h.responses["progress.attention"] = openRun(true);
+  const layout = h.client.workspaceLayout("w");
+  const hidden = layout.get();
+  const shown = {
+    ...hidden,
+    explorer: { visible: true },
+    panes: [{ id: "explorer", kind: "explorer", tabIds: ["p"], activeTabId: "p" }],
+    tabs: [{ id: "p", paneId: "explorer", panelId: "progress/progress" }],
+  };
+  layout.set(shown);
+  const stop = contributePills(h.client);
+  h.agents.bootstrap([
+    { agent: { id: "a", workspaceId: "w" } },
+    { agent: { id: "b", workspaceId: "w" } },
+    { agent: { id: "c", workspaceId: "other" } },
+  ]);
+  h.workspaces.bootstrap([
+    { id: "w", projectRootPath: "/w" },
+    { id: "other", projectRootPath: "/other" },
+  ]);
+  await h.flush();
+  const active = () => h.registrations.filter((entry) => !entry.removed).map((entry) => (entry as typeof entry & { agentId: string }).agentId).sort();
+  assert.deepEqual(active(), ["c"], "initial snapshot hides only this workspace's pill");
+  assert.equal(layout.listenerCount, 1, "two agents share one layout subscription");
+  let finishPoll: (result: unknown) => void = () => {};
+  h.responses["progress.attention"] = new Promise((resolve) => { finishPoll = resolve; });
+  await h.tick(PILL_POLL_MS);
+  layout.set(hidden);
+  assert.deepEqual(active(), ["a", "b", "c"], "closing the tab restores pills without waiting for a poll");
+  finishPoll(openRun(true));
+  await h.flush();
+  assert.deepEqual(active(), ["a", "b", "c"], "a late historical marker cannot suppress the restored pills");
+  layout.set({ ...shown, tabs: [{ ...shown.tabs[0], panelId: "another-plugin/progress" }] });
+  assert.deepEqual(active(), ["a", "b", "c"], "another plugin's identically named panel is not Progress");
+  layout.set(shown);
+  assert.deepEqual(active(), ["c"]);
+  h.agents.update({ kind: "remove", agentId: "a" });
+  assert.equal(layout.listenerCount, 1);
+  h.agents.update({ kind: "remove", agentId: "b" });
+  assert.equal(layout.listenerCount, 0, "last agent removal releases the layout");
+  h.agents.reconnect([{ agent: { id: "a", workspaceId: "w" } }]);
+  assert.equal(layout.listenerCount, 1);
+  assert.equal(h.client.workspaceLayout("other").listenerCount, 0);
+  h.workspaces.reconnect([]);
+  assert.equal(layout.listenerCount, 0, "workspace removal on reconnect releases the layout");
+  assert.deepEqual(active(), []);
+  stop();
+  assert.equal(h.timers.size, 0);
+});
+
+for (const os of ["ios", "android"]) test(`on ${os}, an open run keeps a Progress pill that opens the panel in Explorer`, async () => {
+  const h = clientHarness(directory, { "react-native": { Platform: { OS: os } } });
   const { contributePills } = h.load("client/pills.tsx");
   h.responses["progress.attention"] = attentionWith(0, 0, { open: true, panelOpened: true });
   const stop = contributePills(h.client);

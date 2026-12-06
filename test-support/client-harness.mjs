@@ -177,7 +177,28 @@ export function clientHarness(pluginDirectory, modules = {}) {
       },
     };
   }
+  const layouts = new Map();
+  function layoutFor(workspaceId) {
+    if (!layouts.has(workspaceId)) {
+      let snapshot = { panes: [], tabs: [], focusedPaneId: null, focusedTabId: null, explorer: { visible: false } };
+      const listeners = new Set();
+      layouts.set(workspaceId, {
+        get: () => snapshot,
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        set(next) {
+          snapshot = next;
+          for (const listener of listeners) listener({ type: "changed" });
+        },
+        get listenerCount() { return listeners.size; },
+      });
+    }
+    return layouts.get(workspaceId);
+  }
   const client = {
+    workspaceLayout: layoutFor,
     paseo: {
       agents: {
         list: agents.list,

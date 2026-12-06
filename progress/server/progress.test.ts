@@ -293,7 +293,7 @@ test("opening the panel is remembered in the worktree", async (t) => {
   await markPanelOpened(w.dashboardAt.root);
   assert.equal((await w.dashboard()).panelOpened, true);
   await w.run("start", "Another run");
-  assert.equal((await w.dashboard()).panelOpened, true, "a new run doesn't bring the pill back");
+  assert.equal((await w.dashboard()).panelOpened, true, "the historical opened marker survives a new run");
 });
 
 test("a worktree without a progress file reads as not configured", async (t) => {

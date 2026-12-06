@@ -2,7 +2,7 @@
 
 # Progress
 
-A plugin for Paseo 0.16 and later that gives each Paseo workspace a live progress dashboard. Agents record progress with the Progress tools Paseo hands them, or with the `paseo-progress` command. Each change adds one line to the worktree's progress file. That file lives outside the repo, so git never sees it. The **Progress** panel draws the dashboard from that file and updates by itself.
+A plugin for Paseo 0.19 and later that gives each Paseo workspace a live progress dashboard. Agents record progress with the Progress tools Paseo hands them, or with the `paseo-progress` command. Each change adds one line to the worktree's progress file. That file lives outside the repo, so git never sees it. The **Progress** panel draws the dashboard from that file and updates by itself.
 
 <img src="images/1-panel.png" alt="The Progress panel in Explorer" width="440">
 
@@ -24,9 +24,9 @@ The panel lives in Explorer, beside the agent chat, so you can watch both. Open 
 
 <img src="images/4-pill.png" alt="The pill above the message box, showing two questions waiting" width="600">
 
-On phones, Progress opens in Explorer too. On any phone, the pill stays above the message box while a run is open, so there's always a way in. SVG files, videos and PDFs preview on desktop and in Paseo's web app. On phones, videos and PDFs open on the daemon host, and an SVG file copies its path. A PDF in the Deliverables tab also has a button beside Copy that opens it in a Paseo tab, which is where it shows on an iPhone or iPad.
+On phones, Progress opens in Explorer too. In the native iOS and Android apps, the pill stays above the message box while a run is open, so there's always a way in. Phone browsers follow the desktop rule below. SVG files, videos and PDFs preview on desktop and in Paseo's web app. On phones, videos and PDFs open on the daemon host, and an SVG file copies its path. A PDF in the Deliverables tab also has a button beside Copy that opens it in a Paseo tab, which is where it shows on an iPhone or iPad.
 
-The first time a run starts in a worktree whose Progress panel has never been opened, the pill reads **Progress** instead; pressing it opens the panel. Its icon spins while an agent in the worktree is running and tickets are left, and shows a checklist otherwise. The pill above the message box on phones uses the same icon. Once the panel has been opened there, the plugin writes an empty `progress-panel-opened` file next to the progress file and the nudge never comes back, even for later runs. It doesn't open the panel by itself because Paseo switches to a workspace to open its panel, which would pull you away from whatever you're looking at.
+While a run is unfinished and nothing needs attention, the pill reads **Progress**; pressing it opens the panel. On desktop and in browsers, it hides only while Progress is the active tab in a visible pane. Closing the panel, hiding Explorer, or switching Explorer to another tab brings it back immediately. Opening the panel on another client does not hide this client's entry. Its icon spins while an agent in the worktree is running and tickets are left, and shows a checklist otherwise. Settling every ticket still leaves the entry available until the run is finished. Questions and stuck items always take priority, even when the panel is visible or the run has finished. The saved `progress-panel-opened` marker is retained for compatibility, but no longer permanently suppresses the entry. The plugin never opens the panel by itself.
 
 ## Install
 
@@ -188,6 +188,11 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 - Stale warnings and overdue times use the daemon host's clock.
 
 ## Changelog
+
+### 1.21.0
+
+- [Fixed] **The Progress pill comes back.** On desktop and in browsers, an unfinished run's entry returns when you close or hide the panel, or switch to another Explorer tab. Questions and stuck items still take priority, and native phones keep their one-tap entry.
+- [Changed] **Needs Paseo 0.19 or later.** The pill follows the panel's visibility on each client instead of treating an earlier visit as permanent dismissal.
 
 ### 1.20.1
 
