@@ -26,7 +26,7 @@ The panel lives in Explorer, beside the agent chat, so you can watch both. Open 
 
 On phones, Progress opens in Explorer too. In Paseo's iPhone and Android apps, the pill stays above the message box while a run is open, so there's always a way in. SVG files, videos and PDFs preview on desktop and in Paseo's web app. On phones, videos and PDFs open on the daemon host, and an SVG file copies its path. A PDF in the Deliverables tab also has a button beside Copy that opens it in a Paseo tab, which is where it shows on an iPhone or iPad.
 
-While a run is open and nothing is waiting on you, the pill reads **Progress** whenever the panel is out of sight; pressing it opens the panel. It goes away while the panel is on screen and comes back when you close Explorer or switch to another tab. This works in the desktop app and in a web browser, a phone's browser included. Its icon spins while an agent in the worktree is running and tickets are left, and shows a checklist otherwise. Questions and stuck items take the pill over whether the panel is on screen or not. Once the run finishes with nothing waiting, there's no pill. It doesn't open the panel by itself because Paseo switches to a workspace to open its panel, which would pull you away from whatever you're looking at.
+While a run is open and nothing is waiting on you, the pill reads **Progress** whenever the panel is out of sight. Pressing it opens the panel. The pill goes away while the panel is on screen and comes back when you close Explorer or switch to another tab. This works in the desktop app and in a web browser, a phone's browser included. Its icon spins while an agent in the worktree is running and tickets are left, and shows a checklist otherwise. Questions and stuck items take the pill over whether the panel is on screen or not. Once the run finishes with nothing waiting, there's no pill. It doesn't open the panel by itself because Paseo switches to a workspace to open its panel, which would pull you away from whatever you're looking at.
 
 ## Install
 
@@ -189,6 +189,10 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 - Stale warnings and overdue times use the daemon host's clock.
 
 ## Changelog
+
+### 1.20.2
+
+- [Fixed] **The Progress pill comes back when you close the panel.** On desktop and on the web, the pill above the message box used to disappear for good once you'd opened the panel. Now it shows whenever a run is open and the panel is out of sight, and it hides while the panel is on screen. That includes a phone's browser.
 
 ### 1.20.1
 
