@@ -132,6 +132,8 @@ export const eventSchema = z.discriminatedUnion("type", [
     files: z.array(fileLinkSchema).optional(),
     recommend: text.optional(),
   }),
+  // Freezes the meaning of a reply reference. Not an answer or evidence of who acted.
+  z.object({ ...base, type: z.literal("question.seal"), id: text }),
   z.object({ ...base, type: z.literal("question.remove"), id: text }),
   // `path` is relative to the worktree root, or absolute when outside it.
   z

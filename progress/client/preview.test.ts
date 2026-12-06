@@ -52,7 +52,6 @@ function renderPreview(
       fullScreenCalls.push(on);
     },
     onLong() {},
-    onOpenOnHost() {},
     onCopyPath() {},
     onOpenEntry() {},
   });
@@ -161,6 +160,7 @@ function renderMarkdown({ markdown, truncated = false, ownScroll = false, latche
   });
   messages = h.load("client/i18n.ts").messagesFor("en");
   const { PreviewContent, markdownFloor, roomForContent } = h.load("client/preview.tsx");
+  const { BlockView } = h.load("client/blocks.tsx");
   const doc = { ref: "D1", title: "Report", path: "docs/report.md" };
   const longCalls: boolean[] = [];
   const preview = PreviewContent({
@@ -175,14 +175,14 @@ function renderMarkdown({ markdown, truncated = false, ownScroll = false, latche
     onLong(long: boolean) {
       longCalls.push(long);
     },
-    onOpenOnHost() {},
     onCopyPath() {},
     onOpenEntry() {},
   });
   return {
     long: longCalls.at(-1),
-    markdown: findType(preview, Markdown),
-    wrapper: findElement(preview, (props) => [props.children].flat().some((child) => (child as Element)?.type === Markdown)),
+    markdown: findType(preview, BlockView),
+    hostMarkdown: findType(preview, Markdown),
+    wrapper: findElement(preview, (props) => [props.children].flat(2).some((child) => (child as Element)?.type === BlockView)),
     spinner: findElement(preview, (props) => props.accessibilityLabel === "Loading preview"),
     scrolls: findType(preview, "ScrollView") !== undefined,
     latches: () => JSON.parse(JSON.stringify(latches)),
@@ -203,7 +203,9 @@ const lines = (count: number) => Array.from({ length: count }, (_, index) => `Li
 test("a short Markdown file draws formatted in the dialog sized to it, and is measured there", () => {
   const short = renderMarkdown({ markdown: "# Report\n\nAll good." });
   assert.equal(short.long, false);
-  assert.equal(short.markdown?.props.children, "# Report\n\nAll good.");
+  assert.equal(short.markdown?.props.block.kind, "heading");
+  assert.equal(short.markdown?.props.block.spans[0].text, "Report");
+  assert.equal(short.hostMarkdown, undefined);
   assert.equal(short.scrolls, false);
   assert.equal(typeof short.wrapper?.props.onLayout, "function");
 });
@@ -248,7 +250,7 @@ test("a cut Markdown file says so below the Markdown, not inside it", () => {
   const { wrapper, markdown } = renderMarkdown({ markdown: "```\nopen fence", truncated: true });
   const note = [wrapper!.props.children].flat().find((child) => (child as Element)?.type === "Text") as Element;
   assert.match([note.props.children].flat().join(""), /^Showing the first 256 KB\./);
-  assert.equal(markdown?.props.children, "```\nopen fence");
+  assert.equal(markdown?.props.block.text, "open fence");
 });
 
 test("the Markdown floor stays under the real height at Paseo's smallest text sizes", () => {
@@ -258,6 +260,125 @@ test("the Markdown floor stays under the real height at Paseo's smallest text si
   const document = ["# Title", "", "Prose", "- item", "1. item", "| a | b |", "```", "code", "```", "> quote"].join("\n");
   const drawnLines = document.split("\n").filter((line) => line.trim()).length;
   assert.ok(markdownFloor(document) <= drawnLines * 13);
+});
+
+test("Markdown formatting has no active images, links or host file readers", () => {
+  const drawn = renderMarkdown({ markdown: "# Report\n\n![Figure](figures/chart.png) and [notes](notes.md).\n\n- **Ready**\n\n```html\n<p>Example</p>\n```" });
+  assert.equal(drawn.hostMarkdown, undefined);
+  const elements: Element[] = [];
+  const expand = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(expand);
+    if (!node || typeof node !== "object") return;
+    const element = node as Element;
+    elements.push(element);
+    if (typeof element.type === "function") expand(element.type(element.props));
+    else expand(element.props?.children);
+  };
+  expand(drawn.wrapper);
+  assert.ok(elements.some((element) => element.props.accessibilityRole === "header"));
+  assert.ok(elements.every((element) => !element.props.href && !element.props.source && !element.props.onPress && element.type !== Markdown));
+});
+
+test("only the selected preview requests bytes, with no gallery prefetch or host-open capability request", async () => {
+  let messages: unknown;
+  const calls: { rpc: unknown; input: any }[] = [];
+  const pending: Promise<unknown>[] = [];
+  const queries: any[] = [];
+  const h = clientHarness(directory, {
+    react: { ...React, useState: (initial: unknown) => [initial, () => {}], useRef: (current: unknown) => ({ current }),
+      useEffect: (effect: () => void) => effect(), useMemo: (make: () => unknown) => make(), useContext: () => ({ locale: "en", messages }) },
+    "react-native": { Platform: { OS: "android" }, useWindowDimensions: () => ({ width: 1200, height: 800 }) },
+    "@tanstack/react-query": {
+      useQueryClient: () => ({ setQueryData() {}, prefetchQuery: () => assert.fail("unselected gallery fetch") }),
+      useQuery: (query: any) => { queries.push(query); if (query.enabled !== false) pending.push(query.queryFn()); return { isPending: true }; },
+    },
+    "@getpaseo/plugin/client": { useRpc: (rpc: unknown) => async (input: any) => { calls.push({ rpc, input }); return { kind: "text", text: "Benign report", bytes: 13, truncated: false }; } },
+    "@getpaseo/plugin/client/ui": { Icon: () => null, ScrollView: () => null },
+  });
+  messages = h.load("client/i18n.ts").messagesFor("en");
+  const { PreviewContent } = h.load("client/preview.tsx");
+  const { previewDeliverable } = h.load("shared/rpc.ts");
+  const items = [{ ref: "D1", title: "One", path: "one.html" }, { ref: "D2", title: "Two", path: "two.md" }];
+  const props = { colors: { surface0: "#000000", surface1: "#000000" }, workspaceId: "w", workspaceDirectory: "/w", gallery: { items, onSelect() {} },
+    fullScreen: false, leftFullScreen: false, onFullScreen() {}, onLong() {}, onCopyPath() {}, onOpenEntry() {} };
+  PreviewContent({ ...props, attachment: items[0] });
+  await Promise.all(pending);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.map((call) => call.input))), [{ workspaceId: "w", workspaceDirectory: "/w", ref: "D1" }]);
+  assert.ok(calls.every((call) => call.rpc === previewDeliverable));
+  const selected = queries.find((query) => query.queryKey[1] === "preview");
+  assert.equal(selected.refetchOnWindowFocus, false);
+  assert.equal(selected.refetchOnReconnect, false);
+  PreviewContent({ ...props, attachment: items[1] });
+  await Promise.all(pending);
+  assert.deepEqual(calls.map((call) => call.input.ref), ["D1", "D2"]);
+});
+
+test("a selected folder lists metadata without fetching any child until explicitly selected", async () => {
+  let messages: unknown;
+  const requests: string[] = [];
+  const pending: Promise<unknown>[] = [];
+  const selected: string[] = [];
+  const data = { kind: "folder", entries: [{ name: "report.html", folder: false }, { name: "notes.pdf", folder: false }], truncated: false };
+  const h = clientHarness(directory, {
+    react: { ...React, useState: (initial: unknown) => [initial, () => {}], useRef: (current: unknown) => ({ current }),
+      useEffect() {}, useMemo: (make: () => unknown) => make(), useContext: () => ({ locale: "en", messages }) },
+    "react-native": { Platform: { OS: "web" }, useWindowDimensions: () => ({ width: 1200, height: 800 }), View: "View", Text: "Text" },
+    "@tanstack/react-query": { useQueryClient: () => ({ prefetchQuery: () => assert.fail("no child prefetch") }),
+      useQuery: (query: any) => { if (query.enabled === false) return {}; pending.push(query.queryFn()); return { data }; } },
+    "@getpaseo/plugin/client": { useRpc: () => async (input: { ref: string }) => { requests.push(input.ref); return data; } },
+    "@getpaseo/plugin/client/ui": { Icon: () => null, Markdown: () => assert.fail("no host file links") },
+  });
+  messages = h.load("client/i18n.ts").messagesFor("en");
+  const { PreviewContent } = h.load("client/preview.tsx");
+  const { AttachmentList } = h.load("client/attachments.tsx");
+  const { PressableRow } = h.load("client/row.tsx");
+  const preview = PreviewContent({ colors: { surface0: "#000000", surface1: "#000000" }, attachment: { ref: "D1", title: "Reports", path: "reports/" },
+    workspaceId: "w", workspaceDirectory: "/w", fullScreen: false, leftFullScreen: false, ownScroll: false,
+    onFullScreen() {}, onLong() {}, onCopyPath() {}, onOpenEntry: (attachment: { ref: string }) => selected.push(attachment.ref) });
+  const folder = findElement(preview, (props) => "folder" in props && "entries" in props)!;
+  const list = findType((folder.type as (props: unknown) => unknown)(folder.props), AttachmentList)!;
+  const drawn = AttachmentList(list.props);
+  assert.deepEqual(selected, []);
+  await Promise.all(pending);
+  assert.deepEqual(requests, ["D1"]);
+  findType(drawn, PressableRow)!.props.onPress();
+  assert.deepEqual(selected, ["D1/report.html"]);
+  assert.deepEqual(requests, ["D1"], "selection dispatch does not bypass the reference preview route");
+  assert.equal(findElement(drawn, (props) => !!props.href || !!props.source), undefined);
+});
+
+test("a selected PDF builds its blob only from workspace-scoped reference RPCs", async () => {
+  let messages: unknown;
+  let query: Promise<any> | undefined;
+  const calls: { rpc: unknown; input: unknown }[] = [];
+  const content = Buffer.from("%PDF-1.4\nBenign preview fixture\n");
+  const h = clientHarness(directory, {
+    react: { ...React, useState: (initial: unknown) => [initial, () => {}], useRef: (current: unknown) => ({ current }),
+      useEffect() {}, useMemo: (make: () => unknown) => make(), useContext: () => ({ locale: "en", messages }) },
+    "react-native": { Platform: { OS: "web" }, useWindowDimensions: () => ({ width: 1200, height: 800 }) },
+    "@tanstack/react-query": { useQueryClient: () => ({ setQueryData() {}, prefetchQuery: () => assert.fail("no other attachment fetch") }),
+      useQuery: (options: any) => { if (options.enabled !== false) query = options.queryFn(); return { isPending: true }; } },
+    "@getpaseo/plugin/client": { useRpc: (rpc: unknown) => async (input: any) => {
+      calls.push({ rpc, input });
+      return "offset" in input ? { bytes: content.length, data: content.subarray(input.offset, input.offset + 8).toString("base64") } : { kind: "pdf", bytes: content.length };
+    } },
+    "@getpaseo/plugin/client/ui": { Icon: () => null },
+  });
+  messages = h.load("client/i18n.ts").messagesFor("en");
+  Object.assign(h.load("client/pieces.ts").browser, { atob, Blob });
+  const { previewDeliverable, readDeliverablePiece } = h.load("shared/rpc.ts");
+  h.load("client/preview.tsx").PreviewContent({ colors: { surface0: "#000000", surface1: "#000000" }, attachment: { ref: "Q2.1", title: "Spec", path: "docs/spec.pdf" },
+    workspaceId: "w", workspaceDirectory: "/w", fullScreen: false, leftFullScreen: false, ownScroll: false,
+    onFullScreen() {}, onLong() {}, onCopyPath() {}, onOpenEntry() {} });
+  const result = await query;
+  assert.equal(result.kind, "pdf");
+  assert.equal(await result.blob.text(), content.toString());
+  assert.equal(calls[0].rpc, previewDeliverable);
+  assert.ok(calls.slice(1).every((call) => call.rpc === readDeliverablePiece));
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.map((call) => call.input))), [
+    { workspaceId: "w", workspaceDirectory: "/w", ref: "Q2.1" },
+    ...[0, 8, 16, 24].map((offset) => ({ workspaceId: "w", workspaceDirectory: "/w", ref: "Q2.1", offset })),
+  ]);
 });
 
 function renderPdf(query: Query & { isFetching?: boolean }, loading?: number) {
@@ -303,7 +424,6 @@ function renderPdf(query: Query & { isFetching?: boolean }, loading?: number) {
     onLong(long: boolean) {
       longCalls.push(long);
     },
-    onOpenOnHost() {},
     onCopyPath() {},
     onOpenEntry() {},
   });

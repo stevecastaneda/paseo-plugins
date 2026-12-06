@@ -2,7 +2,7 @@ import { type PluginWorkspacePanelProps, useAgent } from "@getpaseo/plugin/clien
 import { TextInput } from "@getpaseo/plugin/client/ui";
 import React, { useState } from "react";
 import { type NativeSyntheticEvent, Platform, type TextInputKeyPressEventData, View } from "react-native";
-import { MAX_WORDS_LENGTH, plainQuestionId } from "../shared/answers";
+import { type Answer, MAX_WORDS_LENGTH, plainQuestionId } from "../shared/answers";
 import type { Question } from "../shared/dashboard";
 import { applyEdit, type Edit, enterEdit, indentEdit, typedBreak } from "../shared/list-edit";
 import { AnswerButton, type ButtonFill } from "./answer-button";
@@ -18,7 +18,7 @@ interface OwnAnswerProps {
   workspaceId: string;
   // The worktree root, where the question's progress is kept.
   root: string;
-  onCopy(answer: string): void;
+  onCopy(answer: Answer): void;
   onSent(): void;
 }
 
@@ -27,13 +27,14 @@ const drafts = new Map<string, string>();
 
 // A field of its own per question: one half-written for another question must not go out for this one.
 export function draftKey(workspaceId: string, question: Question): string {
-  return `${workspaceId}:${question.askedAt}:${question.id}:${question.agentId ?? ""}`;
+  return JSON.stringify([workspaceId, question.askedAt, question.id, question.agentId, question.binding]);
 }
 
 // A text field under the choices, for an answer none of them fits.
 export function OwnAnswer(props: OwnAnswerProps) {
   const { agentId, id } = props.question;
-  return agentId && plainQuestionId(id) ? <OwnAnswerFor {...props} agentId={agentId} /> : <OwnAnswerField {...props} />;
+  if (!plainQuestionId(id)) return null;
+  return agentId ? <OwnAnswerFor {...props} agentId={agentId} /> : <OwnAnswerField {...props} />;
 }
 
 // Send when the agent that asked can be reached from this workspace; see SendOrCopy.
@@ -48,9 +49,11 @@ function OwnAnswerFor({ agentId, ...props }: OwnAnswerProps & { agentId: string 
       onSend={(words, clear) => {
         // Kept until it's out, so a failed send loses nothing.
         void send(question, { words }).then((out) => {
-          if (out) clear();
+          if (out) {
+            clear();
+            onSent();
+          }
         });
-        onSent();
       }}
     />
   );
@@ -80,7 +83,7 @@ function OwnAnswerField({
   const written = Boolean(words.trim());
   const submit = () => {
     if (!written) return;
-    if (!onSend) return onCopy(words.trim());
+    if (!onSend) return onCopy({ words });
     onSend(words, () => {
       // Not when the user has typed on since.
       if (drafts.get(key) === words) keep("");
@@ -138,7 +141,7 @@ function OwnAnswerField({
           style={{ position: "absolute", right: 9, bottom: 8, flexDirection: "row", alignItems: "center", gap: 6 }}
         >
           {onSend ? <AnswerButton colors={colors} button={button} icon="ArrowUp" accessibilityLabel={m.sendOwnAnswer(question.id)} onPress={submit} /> : null}
-          <AnswerButton colors={colors} button={button} icon="Copy" accessibilityLabel={m.copyOwnAnswer(question.id)} onPress={() => onCopy(words.trim())} />
+          <AnswerButton colors={colors} button={button} icon="Copy" accessibilityLabel={m.copyOwnAnswer(question.id)} onPress={() => onCopy({ words })} />
         </View>
       ) : null}
     </View>

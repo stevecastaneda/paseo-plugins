@@ -74,6 +74,17 @@ test("catalogs cover statuses, modes and note kinds while preserving authored in
   assert.equal(zh.itemHeading("Ticket"), "Ticket");
 });
 
+test("choosing a history folder and stopping both disclose the repo config write in every language", () => {
+  const { messagesFor } = clientHarness(directory).load("client/i18n.ts");
+  for (const locale of ["en", "es", "ko", "zh-CN"]) {
+    const m = messagesFor(locale);
+    for (const notice of [m.historyFolderHint, m.historyInRepo.join("history")]) {
+      assert.ok(notice.includes(".git/config"), locale);
+      assert.ok(notice.includes("paseo-progress.saveRuns"), locale);
+    }
+  }
+});
+
 test("client duration boundaries localize while shared CLI formatters remain English", () => {
   const h = clientHarness(directory);
   const { formatClientMinutes, formatClientWorkDone, formatClientAgo } = h.load("client/i18n.ts");

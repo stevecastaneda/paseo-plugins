@@ -2,10 +2,11 @@ import { type PluginButtonContentProps, useComposers, useWorkspace } from "@getp
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
+import type { Answer } from "../shared/answers";
 import type { Dashboard } from "../shared/dashboard";
 import { useDashboard } from "./dashboard-query";
 import { PressScale } from "./motion";
-import { type Attachment, isPreviewable, useAttachmentOpener } from "./attachments";
+import { type Attachment, useAttachmentOpener } from "./attachments";
 import { StackedDialog } from "./dialog-stack";
 import { galleryFiles } from "./preview";
 import { QuestionDetail, QuestionState, useCopy } from "./questions";
@@ -41,9 +42,9 @@ export function AttentionPopover(props: PluginButtonContentProps & { openPanel()
   const dashboard = query.data?.configured ? query.data.dashboard : null;
   // Stored paths are relative to the worktree root, which can sit above the workspace directory.
   const root = query.data?.root ?? directory ?? "";
-  const copy = useCopy();
+  const copy = useCopy({ workspaceId, workspaceDirectory: root });
   // Previews open in a dialog over the popover, which stays open to return to.
-  // Links and other files leave Paseo, so the popover closes for those.
+  // Only external links leave Paseo; refused local previews stay here.
   const [previewing, setPreviewing] = useState<{ attachment: Attachment; group: Attachment[] } | null>(null);
   const group = useRef<Attachment[]>([]);
   const opener = useAttachmentOpener({
@@ -62,14 +63,12 @@ export function AttentionPopover(props: PluginButtonContentProps & { openPanel()
           compact={layout.compact}
           touch={touch}
           onSurface1={onSurface1}
-          onCopy={async (question, letter) => {
-            await copy(question, letter);
-            close();
-          }}
+          onCopy={(question, answer) => copy(question, answer)}
+          onCopied={close}
           onSent={close}
           onOpenAttachment={(attachment, from) => {
             group.current = from;
-            if (!isPreviewable(attachment)) close();
+            if (attachment.url) close();
             void opener.open(attachment);
           }}
         />
@@ -186,6 +185,7 @@ export function AttentionList({
   touch,
   onSurface1,
   onCopy,
+  onCopied,
   onSent,
   onOpenAttachment,
 }: {
@@ -197,7 +197,8 @@ export function AttentionList({
   compact: boolean;
   touch: boolean;
   onSurface1: boolean;
-  onCopy(question: Question, letter: string): void;
+  onCopy(question: Question, answer: Answer): Promise<boolean>;
+  onCopied(): void;
   onSent(): void;
   onOpenAttachment(attachment: Attachment, group: Attachment[]): void;
 }) {
@@ -221,7 +222,8 @@ export function AttentionList({
   const advancePast = (handled: Question) => shownQuestions.set(workspaceId, (open[index + 1] ?? handled).id);
   // The next question no answer has gone out or is queued for: after this one, then from the top.
   // A held answer never went out, so its question still waits, as in `ChoiceButtons`.
-  const answered = (other: Question) => other.given?.state === "sent" || other.given?.state === "queued" || sent.current.has(other.id);
+  const sentKey = (q: Question) => JSON.stringify([q.id, q.binding]);
+  const answered = (other: Question) => other.given?.state === "sent" || other.given?.state === "queued" || sent.current.has(sentKey(other));
   const nextWaiting = () => [...open.slice(index + 1), ...open.slice(0, index)].find((other) => !answered(other));
   const step = { colors, touch, onSurface1, onPress: show };
   const stepping = open.length > 1;
@@ -267,15 +269,17 @@ export function AttentionList({
               // With another question waiting, a send steps to it and the popover stays open.
               // A copy closes it, because the answer goes into the message box next.
               onSent={() => {
-                sent.current.add(question.id);
+                sent.current.add(sentKey(question));
                 const next = nextWaiting();
                 if (next) return show(next);
                 advancePast(question);
                 onSent();
               }}
-              onCopy={(letter) => {
-                advancePast(question);
-                onCopy(question, letter);
+              onCopy={async (answer) => {
+                if (await onCopy(question, answer)) {
+                  advancePast(question);
+                  onCopied();
+                }
               }}
             />
           </View>

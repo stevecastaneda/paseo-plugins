@@ -1,8 +1,10 @@
-import { type PluginWorkspacePanelProps, useAgent } from "@getpaseo/plugin/client";
-import { copyText, Icon, Markdown, useToast } from "@getpaseo/plugin/client/ui";
+import { type PluginWorkspacePanelProps, useAgent, useRpc } from "@getpaseo/plugin/client";
+import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import React, { useState } from "react";
 import { Text, View } from "react-native";
-import { answerMessage, sameAnswer } from "../shared/answers";
+import { type Answer, answerMessage, plainQuestionId, sameAnswer } from "../shared/answers";
+import { prepareAnswerCopy } from "../shared/rpc";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Question } from "../shared/dashboard";
 import { AttachmentList, type Attachment, questionAttachments } from "./attachments";
 import { PressableRow } from "./row";
@@ -19,25 +21,27 @@ import { useProgressLanguage } from "./language";
 
 type Colors = PluginWorkspacePanelProps["theme"]["colors"];
 
-export function replyPrefix(question: Pick<Question, "id" | "title">): string {
-  return `${question.id} (${question.title}): `;
-}
-
-// What Copy puts on the clipboard, ready to paste: a choice, or the user's own words.
-export function replyWithChoice(question: Pick<Question, "id" | "title">, answer: string): string {
-  return `${replyPrefix(question)}${answer}`;
-}
-
-export function useCopy() {
+export function useCopy({ workspaceId, workspaceDirectory }: AttachmentContext) {
   const { messages: m } = useProgressLanguage();
   const toast = useToast();
-  return async function copy(question: Question, answer?: string) {
-    const choice = question.options.some((option) => option.letter === answer);
+  const prepare = useRpc(prepareAnswerCopy);
+  const cache = useQueryClient();
+  return async function copy(question: Question, answer?: Answer): Promise<boolean> {
+    const payload = answer ? answerMessage(question, answer) : plainQuestionId(question.id) ? question.id : null;
     try {
-      await copyText(answer ? replyWithChoice(question, answer) : replyPrefix(question));
-      toast.show(answer && choice ? m.copiedChoice(question.id, answer) : m.copiedQuestion(question.id), { variant: "success" });
+      if (!payload) throw new Error("Invalid reply reference");
+      const { result } = await prepare({ workspaceId, workspaceDirectory, questionId: question.id, askedAt: question.askedAt, binding: question.binding ?? "" });
+      if (result !== "ready") {
+        void cache.invalidateQueries({ queryKey: ["progress", "dashboard"] });
+        toast.error(result === "closed" ? m.sendClosed(question.id) : m.answerChanged(question.id));
+        return false;
+      }
+      await copyText(payload);
+      toast.show(m.copiedReply(payload), { variant: "success" });
+      return true;
     } catch {
       toast.error(m.copyFailure);
+      return false;
     }
   };
 }
@@ -66,7 +70,7 @@ export function QuestionsSection({
 }) {
   const { messages: m } = useProgressLanguage();
   const [openId, setOpenId] = useState<string | null>(null);
-  const copy = useCopy();
+  const copy = useCopy(context);
   return (
     <View style={{ margin: 12, marginBottom: 0, borderWidth: 1, borderColor: colors.accent, borderRadius: 6, overflow: "hidden" }}>
       <View
@@ -262,7 +266,7 @@ export function QuestionView({
   // The worktree root the attachments' paths are relative to.
   root: string;
   workspaceId: string;
-  onCopy(answer: string): void;
+  onCopy(answer: Answer): void;
   onSent(): void;
   onOpenAttachment(attachment: Attachment, group: Attachment[]): void;
   children?: React.ReactNode;
@@ -270,7 +274,7 @@ export function QuestionView({
   return (
     <View style={{ gap: 10 }}>
       <View style={{ gap: 2 }}>
-        <Markdown>{question.question}</Markdown>
+        <Text selectable style={{ color: colors.foreground, fontSize: 13, lineHeight: 19 }}>{question.question}</Text>
         {!question.answer ? <QuestionState colors={colors} question={question} /> : null}
       </View>
       {question.answer ? <AnswerSummary colors={colors} question={question} now={now} /> : null}
@@ -350,7 +354,7 @@ export function QuestionDetail({
   now: number;
   root: string;
   workspaceId: string;
-  onCopy(answer: string): void;
+  onCopy(answer: Answer): void;
   // A choice went out to the agent that asked.
   onSent(): void;
   onOpenAttachment(attachment: Attachment, group: Attachment[]): void;
@@ -392,7 +396,7 @@ export function QuestionDetail({
                 letter={option.letter}
                 workspaceId={workspaceId}
                 root={root}
-                onCopy={() => onCopy(option.letter)}
+                onCopy={() => onCopy({ choice: option.letter })}
                 onSent={onSent}
               />
             ) : null}
@@ -412,12 +416,13 @@ export function QuestionDetail({
         />
       ) : null}
       {!question.answer && question.given ? <GivenAnswerRow colors={colors} button={button} question={question} workspaceId={workspaceId} root={root} /> : null}
-      {question.background ? <Markdown>{question.background}</Markdown> : null}
-      <AttachmentList colors={colors} attachments={questionAttachments(question)} root={root} onOpen={onOpenAttachment} />
+      {question.background ? (
+        <Text selectable style={{ color: colors.foreground, fontSize: 13, lineHeight: 19 }}>{question.background}</Text>
+      ) : null}
+      <AttachmentList colors={colors} attachments={questionAttachments(question)} onOpen={onOpenAttachment} />
       <Text style={{ color: colors.foregroundMuted, fontSize: 11, lineHeight: 16 }}>
         {m.asked}
         <When colors={colors} iso={question.askedAt} now={now} />
-        {question.raisedBy ? m.raisedBy(question.raisedBy) : ""}
       </Text>
     </View>
   );
@@ -437,7 +442,8 @@ type AnswerButtonsProps = {
 // Send when the agent that asked can be reached from Paseo, Copy otherwise.
 function AnswerButtons(props: AnswerButtonsProps) {
   const { question, letter } = props;
-  if (question.agentId && answerMessage(question, { choice: letter })) return <SendOrCopy {...props} agentId={question.agentId} />;
+  if (!answerMessage(question, { choice: letter })) return null;
+  if (question.agentId) return <SendOrCopy {...props} agentId={question.agentId} />;
   return <CopyChoice {...props} />;
 }
 
@@ -462,8 +468,7 @@ function SendOrCopy({ agentId, ...props }: AnswerButtonsProps & { agentId: strin
         accessibilityLabel={done ? `${question.id} ${letter}${m.colon}${label}` : m.sendChoiceToAgent(question.id, letter)}
         disabled={done}
         onPress={() => {
-          void send(question, { choice: letter });
-          onSent();
+          void send(question, { choice: letter }).then((accepted) => { if (accepted) onSent(); });
         }}
       />
       <CopyChoice {...props} />

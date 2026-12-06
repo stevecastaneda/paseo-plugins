@@ -4,6 +4,7 @@
 // app's own queue isn't open to plugins. Once Paseo takes `queue` from plugins,
 // deliver() can hand it the message and this queue can go.
 import type { PluginHandlerContext, PluginSettings, PluginTurnOutcome } from "@getpaseo/plugin/server";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ import type { Dashboard, Question } from "../shared/dashboard.ts";
 import type { answerSettings } from "../shared/settings.ts";
 import { parseWorkspaceId } from "../shared/workspace.ts";
 import { type DashboardAt, panelDashboardAt } from "./paths.ts";
-import { readProgress } from "./progress-file.ts";
+import { questionBinding, readProgress, sealQuestion } from "./progress-file.ts";
 import { stateRoot } from "./store.ts";
 import { writeFileIn } from "./system.ts";
 
@@ -31,22 +32,29 @@ const savedSchema = z.strictObject({
   workspaceId: z.string(),
   questionId: z.string(),
   askedAt: z.string(),
+  binding: z.string().min(1),
+  version: z.string().min(1),
   answer: answerSchema,
   state: z.enum(ANSWER_STATES),
 });
 type Saved = z.infer<typeof savedSchema>;
 type Entry = Saved & { agentId?: string };
+type Reference = Pick<Entry, "questionId" | "askedAt" | "binding">;
+export type AnswerTarget = Reference & { workspaceId: string; workspaceDirectory: string; expected: string | null };
 
-function toSaved({ root, workspaceId, questionId, askedAt, answer, state }: Entry): Saved {
-  return { root, workspaceId, questionId, askedAt, answer, state };
+export function prepareCopy(target: Omit<AnswerTarget, "expected">) {
+  return sealQuestion(panelDashboardAt(target), target);
 }
 
-export type AnswerTarget = { workspaceId: string; workspaceDirectory: string; questionId: string; askedAt: string };
+// Includes state: a discard shown before delivery cannot take back a sent answer.
+function version(entry?: Entry): string | null {
+  return entry ? `${entry.version}:${entry.state}` : null;
+}
 
 export class AnswerQueue {
   private entries: Entry[] = [];
   private paseo: Paseo | null = null;
-  // One thing at a time, so an answer is never sent twice.
+  // One thing at a time, including version checks from different clients.
   private work: Promise<unknown>;
   private readonly whenWorking: () => Promise<"queue" | "now">;
   private readonly home: string;
@@ -62,20 +70,26 @@ export class AnswerQueue {
     this.paseo = paseo;
   }
 
-  // `now` skips the wait for the turn to end.
+  // `now` skips the wait for the turn to end, not the question or pending-answer checks.
   send(target: AnswerTarget, answer: Answer, now = false): Promise<SendResult> {
     return this.run(async () => {
       const at = panelDashboardAt(target);
       const question = await openQuestion(at, target);
       if (!question) return "closed";
+      if (target.binding !== questionBinding(question)) return "stale";
       if (!question.agentId || !answerMessage(question, answer)) return "gone";
       const before = this.find(at, target);
+      if (version(before) !== target.expected) return "stale";
       if (before?.state === "sent" && sameAnswer(before.answer, answer)) return "sent";
+      const sealed = await sealQuestion(at, target);
+      if (sealed !== "ready") return sealed;
       const entry: Entry = {
         root: at.root,
         workspaceId: target.workspaceId,
-        questionId: target.questionId,
-        askedAt: target.askedAt,
+        questionId: question.id,
+        askedAt: question.askedAt,
+        binding: target.binding,
+        version: randomUUID(),
         answer,
         state: "queued",
         agentId: question.agentId,
@@ -87,12 +101,14 @@ export class AnswerQueue {
     });
   }
 
-  cancel(target: AnswerTarget): Promise<void> {
+  cancel(target: AnswerTarget): Promise<boolean> {
     return this.run(async () => {
-      const entry = this.find(panelDashboardAt(target), target);
-      if (!entry || entry.state === "sent") return;
+      const at = panelDashboardAt(target);
+      const entry = this.find(at, target);
+      if (!entry || entry.state === "sent" || target.expected !== version(entry) || !(await boundQuestion(entry))) return false;
       this.drop(entry);
       await this.save();
+      return true;
     });
   }
 
@@ -122,9 +138,9 @@ export class AnswerQueue {
     });
   }
 
-  given(at: DashboardAt, question: Question): GivenAnswer | undefined {
-    const entry = this.find(at, { questionId: question.id, askedAt: question.askedAt });
-    return entry && { answer: entry.answer, state: entry.state };
+  given(at: DashboardAt, question: Question, binding: string): GivenAnswer | undefined {
+    const entry = question.sealed && this.find(at, { questionId: question.id, askedAt: question.askedAt, binding });
+    return entry ? { answer: entry.answer, state: entry.state, version: version(entry)! } : undefined;
   }
 
   private run<T>(work: () => Promise<T>): Promise<T> {
@@ -133,9 +149,10 @@ export class AnswerQueue {
     return result;
   }
 
-  private find(at: DashboardAt, { questionId, askedAt }: Pick<AnswerTarget, "questionId" | "askedAt">): Entry | undefined {
+  private find(at: DashboardAt, target: Reference): Entry | undefined {
     return this.entries.find(
-      (entry) => entry.root === at.root && parseWorkspaceId(entry.workspaceId) === at.workspace && entry.questionId === questionId && entry.askedAt === askedAt,
+      (entry) => entry.root === at.root && parseWorkspaceId(entry.workspaceId) === at.workspace &&
+        entry.questionId === target.questionId && entry.askedAt === target.askedAt && entry.binding === target.binding,
     );
   }
 
@@ -149,32 +166,29 @@ export class AnswerQueue {
 
   // Sends one agent's answers as one message, or leaves them queued while it works.
   private async deliver(entries: Entry[], trigger: Trigger): Promise<SendResult> {
-    const messages: string[] = [];
-    const going: Entry[] = [];
-    for (const entry of entries) {
-      // Answered in the chat, withdrawn, or left behind by a new run meanwhile.
-      const question = await openQuestion(entryAt(entry), entry);
-      const message = question?.agentId === entry.agentId && question ? answerMessage(question, entry.answer) : null;
-      if (message) {
-        messages.push(message);
-        going.push(entry);
-      } else this.drop(entry);
-    }
-    if (!going.length) return "closed";
+    if (!this.paseo) return "queued";
     const set = (state: AnswerState) => {
-      for (const entry of going) entry.state = state;
+      for (const entry of entries) entry.state = state;
       return state;
     };
     try {
-      if (!this.paseo) return "queued";
-      const agent = this.paseo.agents.ref(going[0].agentId!);
+      const agent = this.paseo.agents.ref(entries[0].agentId!);
       const found = await agent.refresh();
-      // Paseo would bring an archived agent back. The progress file names the
-      // agent, and another workspace's agent has no business with this answer.
-      if (!found || agent.archivedAt || going.some((entry) => entry.workspaceId !== agent.workspaceId)) {
-        for (const entry of going) this.drop(entry);
+      // Paseo would bring an archived agent back. Another workspace's agent
+      // has no business with this answer.
+      if (!found || agent.archivedAt || entries.some((entry) => entry.workspaceId !== agent.workspaceId)) {
+        for (const entry of entries) this.drop(entry);
         return "gone";
       }
+      // Recheck after refresh: the question may have been withdrawn or recorded meanwhile.
+      const messages: string[] = [];
+      for (const entry of entries) {
+        const question = await boundQuestion(entry);
+        const message = question && question.agentId === entry.agentId && answerMessage(question, entry.answer);
+        if (message) messages.push(message);
+        else this.drop(entry);
+      }
+      if (!messages.length) return "closed";
       const next = nextStep(agent, trigger);
       if (next !== "send") return set(next);
       // Joins a running turn instead of interrupting it, where the provider can.
@@ -189,19 +203,23 @@ export class AnswerQueue {
   // where any program of the user's can write, so the user sees each answer first.
   private async load(): Promise<void> {
     try {
-      const saved = z.array(savedSchema).parse(JSON.parse(await readFile(join(stateRoot(this.home), FILE_NAME), "utf8")));
-      this.entries = saved.map((entry) => (entry.state === "queued" ? { ...entry, state: "held" } : entry));
+      const saved = z.array(z.unknown()).parse(JSON.parse(await readFile(join(stateRoot(this.home), FILE_NAME), "utf8")));
+      for (const item of saved) {
+        const entry = savedSchema.safeParse(item);
+        // Never upgrade legacy entries to the current wording, or send on restart.
+        if (entry.success) this.entries.push({ ...entry.data, state: entry.data.state === "queued" ? "held" : entry.data.state });
+      }
     } catch {
       this.entries = [];
     }
   }
 
   private async save(): Promise<void> {
-    const open = await Promise.all(this.entries.map((entry) => openQuestion(entryAt(entry), entry).catch(() => undefined)));
-    // An answer is done with once the agent has recorded it or a new run left its question behind.
+    const open = await Promise.all(this.entries.map((entry) => boundQuestion(entry).catch(() => undefined)));
     this.entries = this.entries.filter((_, index) => open[index]);
+    const saved = this.entries.map(({ agentId, ...entry }) => entry);
     // Only for this user to read. The answer still goes out when it can't be saved.
-    await writeFileIn(stateRoot(this.home), FILE_NAME, `${JSON.stringify(this.entries.map(toSaved))}\n`, { atomic: true, mode: 0o600 }).catch(() => {});
+    await writeFileIn(stateRoot(this.home), FILE_NAME, `${JSON.stringify(saved)}\n`, { atomic: true, mode: 0o600 }).catch(() => {});
   }
 }
 
@@ -210,32 +228,32 @@ function nextStep({ status, pendingPermissions }: Pick<AgentHandle, "status" | "
   if (pendingPermissions?.length) return "queued";
   if (status === "running" || status === "initializing") return trigger === "press-now" ? "send" : "queued";
   if (trigger === "press" || trigger === "press-now") return "send";
-  // Paseo cancels a turn with the same reason for Stop and for a replacing
-  // message, but a replaced turn still reads as running. Sending to a closed
-  // agent reopens it.
+  // Stop and a replacing message share a reason, but a replaced turn still reads as running.
+  // Sending to a closed agent reopens it.
   return trigger === "turn-canceled" || status === "closed" ? "held" : "send";
 }
 
-function entryAt(entry: Pick<Entry, "root" | "workspaceId">): DashboardAt {
-  return { root: entry.root, workspace: parseWorkspaceId(entry.workspaceId) };
-}
-
-async function openQuestion(at: DashboardAt, { questionId, askedAt }: Pick<AnswerTarget, "questionId" | "askedAt">): Promise<Question | undefined> {
+async function openQuestion(at: DashboardAt, { questionId, askedAt }: Reference): Promise<Question | undefined> {
   const { dashboard } = await readProgress(at);
   return dashboard.questions.open.find((question) => question.id === questionId && question.askedAt === askedAt);
 }
 
-// The dashboard with the user's answer on each open question that has one.
+async function boundQuestion(entry: Entry): Promise<Question | undefined> {
+  const question = await openQuestion({ root: entry.root, workspace: parseWorkspaceId(entry.workspaceId) }, entry);
+  return question?.sealed && questionBinding(question) === entry.binding ? question : undefined;
+}
+
 export function withAnswers(dashboard: Dashboard, at: DashboardAt, queue?: AnswerQueue): { dashboard: Dashboard; key: string } {
-  const given = dashboard.questions.open.map((question) => queue?.given(at, question));
-  if (!given.some(Boolean)) return { dashboard, key: "" };
-  const open = dashboard.questions.open.map((question, index) => (given[index] ? { ...question, given: given[index] } : question));
-  return { dashboard: { ...dashboard, questions: { ...dashboard.questions, open } }, key: JSON.stringify(given) };
+  if (!dashboard.questions.open.length) return { dashboard, key: "" };
+  const open = dashboard.questions.open.map((question) => {
+    const binding = questionBinding(question);
+    return { ...question, binding, given: queue?.given(at, question, binding) };
+  });
+  return { dashboard: { ...dashboard, questions: { ...dashboard.questions, open } }, key: JSON.stringify(open.map(q => q.given?.version)) };
 }
 
 type Settings = Pick<PluginSettings<(typeof answerSettings)["schema"]>, "read">;
 
-// Sending right away is the default, also when the settings can't be read.
 export function whenWorkingFrom(settings: Settings): () => Promise<"queue" | "now"> {
   return async () => {
     const state = await settings.read().catch(() => null);

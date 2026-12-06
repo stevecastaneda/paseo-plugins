@@ -35,6 +35,10 @@ export interface ProgressRead {
 }
 
 export interface SavedRun {
+  // Private worktree state, separate from the user-selected export folder.
+  store: string;
+  startLine: number;
+  workspace: WorkspaceId | null;
   startedAt: string;
   title: string;
   lines: string[];
@@ -98,6 +102,32 @@ export async function readProgress(at: DashboardAt, now = new Date()): Promise<P
   return { configured, dashboard: cached.dashboard, panelOpened, file };
 }
 
+// The panel's token includes the recipient and all question content, not delivery or seal state.
+export function questionBinding({ binding, given, sealed, ...content }: Dashboard["questions"]["open"][number]): string {
+  return createHash("sha256").update(JSON.stringify(content)).digest("base64url");
+}
+
+// Compare and seal under the CLI writer's lock. Once the reference leaves the panel its
+// meaning must stay fixed, including while a queued send waits or a copied reply is pasted.
+export async function sealQuestion(at: DashboardAt, target: { questionId: string; askedAt: string; binding: string }) {
+  const { directory } = findStore(at.root);
+  await makeFolder(directory);
+  return withLock(directory, LOCK_NAME, async () => {
+    const text = await readText(directory) ?? "";
+    const { shown } = workspaceView(parseFile(text), at.workspace);
+    const question = reduceProgress(shown, new Date()).dashboard.questions.open.find(q => q.id === target.questionId && q.askedAt === target.askedAt);
+    if (!question) return "closed" as const;
+    if (questionBinding(question) !== target.binding) return "stale" as const;
+    if (!question.sealed) {
+      // Don't fork an inherited folder dashboard merely because a panel used its reference.
+      const ws = shown.events.some(({ event }) => event.ws === at.workspace) ? at.workspace : undefined;
+      const event = { v: EVENT_VERSION, ts: new Date().toISOString(), type: "question.seal", id: question.id, ws };
+      await appendFileIn(directory, PROGRESS_FILE_NAME, `${text && !text.endsWith("\n") ? "\n" : ""}${JSON.stringify(event)}\n`);
+    }
+    return "ready" as const;
+  });
+}
+
 // The events of the latest run, oldest first.
 export async function readLatestRun(at: DashboardAt): Promise<ProgressEvent[]> {
   const parsed = await readParsed(findStore(at.root).directory);
@@ -141,7 +171,7 @@ export async function appendProgress<T>(
     }
     if (after) {
       const parsed = parseFile(written);
-      await after(savedRun(parsed, workspaceView(parsed, at.workspace).buildsOn));
+      await after(savedRun(parsed, workspaceView(parsed, at.workspace).buildsOn, directory, at.workspace));
     }
     return result;
   });
@@ -232,7 +262,7 @@ function viewOf(file: ParsedFile, workspace: WorkspaceId | null): Views {
   return found;
 }
 
-function savedRun(file: ParsedFile, view: View): SavedRun | null {
+function savedRun(file: ParsedFile, view: View, store: string, workspace: WorkspaceId | null): SavedRun | null {
   const [start] = latestRun(view.events);
   if (start?.event.type !== "run.start") return null;
   const lines = [...view.events, ...view.issues]
@@ -243,7 +273,7 @@ function savedRun(file: ParsedFile, view: View): SavedRun | null {
       // Label even legacy answers in this export, without migrating the working file or dropping extra fields.
       return "event" in entry && entry.event.type === "question.answer" ? JSON.stringify({ ...JSON.parse(raw), source: entry.event.source }) : raw;
     });
-  return { startedAt: start.event.ts, title: start.event.title, lines };
+  return { store, startLine: start.line, workspace, startedAt: start.event.ts, title: start.event.title, lines };
 }
 
 function parseFile(text: string): ParsedFile {

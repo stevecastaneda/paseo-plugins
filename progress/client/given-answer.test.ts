@@ -26,7 +26,7 @@ function AnimatedValue() {}
 
 function row(state: string, answer: Record<string, string> = { choice: "B" }) {
   let messages: unknown;
-  const requests: Array<[name: string, now: unknown]> = [];
+  const requests: Array<[name: string, input: Record<string, unknown>]> = [];
   const h = clientHarness(directory, {
     react: {
       ...React,
@@ -46,9 +46,9 @@ function row(state: string, answer: Record<string, string> = { choice: "B" }) {
     },
     "@tanstack/react-query": { useQueryClient: () => ({ invalidateQueries() {} }) },
     "@getpaseo/plugin/client": {
-      useRpc: (contract: { name: string }) => async (input: { now?: boolean }) => {
-        requests.push([contract.name, input.now]);
-        return { result: "sent" };
+      useRpc: (contract: { name: string }) => async (input: Record<string, unknown>) => {
+        requests.push([contract.name, input]);
+        return contract.name === "progress.answer.cancel.v2" ? { canceled: true } : { result: "sent" };
       },
     },
     "@getpaseo/plugin/client/ui": { Icon: () => null, useToast: () => ({ show() {}, error() {} }) },
@@ -59,7 +59,7 @@ function row(state: string, answer: Record<string, string> = { choice: "B" }) {
     GivenAnswerRow({
       colors: new Proxy({}, { get: () => "#112233" }), // every theme color, one hex
       button: { rest: "", pressed: "" },
-      question: { id: "Q2", askedAt: "2026-11-25T12:00:00Z", given: { answer, state } },
+      question: { id: "Q2", binding: "spacing-1", askedAt: "2026-11-25T12:00:00Z", given: { answer, state, version: `reply-1:${state}` } },
       workspaceId: "w",
       root: "/repo",
     }),
@@ -83,9 +83,10 @@ test("an answer that waits shows what it is, and can go out now or be discarded"
   await settled();
   queued.press("Discard your answer to Q2");
   await settled();
-  assert.deepEqual(queued.requests, [
-    ["progress.answer.send", true],
-    ["progress.answer.cancel", undefined],
+  const target = { workspaceId: "w", workspaceDirectory: "/repo", questionId: "Q2", askedAt: "2026-11-25T12:00:00Z", binding: "spacing-1", expected: "reply-1:queued" };
+  assert.deepEqual(JSON.parse(JSON.stringify(queued.requests)), [
+    ["progress.answer.send.v2", { ...target, answer: { choice: "B" }, now: true }],
+    ["progress.answer.cancel.v2", target],
   ]);
   const held = row("held");
   assert.equal(held.says, "Not sent yet: Q2 B");

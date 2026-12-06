@@ -21,8 +21,14 @@ export const LAUNCH_FOLDER = dirname(process.execPath);
 
 export type RunOptions = { cwd?: string; timeout?: number };
 
-export function runProgram(program: string, args: readonly string[], { cwd = LAUNCH_FOLDER, ...options }: RunOptions = {}) {
-  return promisify(execFile)(program, args, { ...options, cwd, encoding: "utf8" });
+export function runProgram(program: string, args: readonly string[], { cwd = LAUNCH_FOLDER, input, ...options }: RunOptions & { input?: string } = {}) {
+  const result = promisify(execFile)(program, args, { ...options, cwd, encoding: "utf8" });
+  if (input !== undefined) {
+    // The child can exit before reading stdin. In that case its exit status and
+    // stderr still reach the caller rather than an unhandled stream error.
+    result.child.stdin?.on("error", () => {}).end(input);
+  }
+  return result;
 }
 
 // Through cmd.exe, for Windows .cmd programs, which Node can start only that way.
@@ -56,16 +62,21 @@ export async function writeFileIn(
   folder: string,
   name: string,
   text: string,
-  { atomic = false, executable = false, mode }: { atomic?: boolean; executable?: boolean; mode?: number } = {},
+  { atomic = false, exclusive = false, executable = false, mode }: { atomic?: boolean; exclusive?: boolean; executable?: boolean; mode?: number } = {},
 ): Promise<void> {
   const path = await placeIn(folder, name);
   await mkdir(dirname(path), { recursive: true });
   if (!atomic) {
-    await writeFile(path, text, { mode });
+    await writeFile(path, text, { mode, flag: exclusive ? "wx" : "w" });
   } else {
     const temporary = `${path}.${randomUUID()}.tmp`;
+    const handle = await open(temporary, "wx", mode);
     try {
-      await writeFile(temporary, text, { mode });
+      try {
+        await handle.writeFile(text);
+      } finally {
+        await handle.close();
+      }
       await rename(temporary, path);
     } finally {
       await rm(temporary, { force: true });

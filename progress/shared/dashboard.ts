@@ -76,7 +76,11 @@ export interface Question {
   big?: string;
   background?: string;
   files: FileLink[];
-  raisedBy?: string;
+  // Incremented for every update, even when the original wording is restored.
+  revision: number;
+  sealed?: boolean;
+  // Opaque token for this question as shown in a panel RPC response.
+  binding?: string;
   ticketId?: string;
   // The Paseo agent that asked it, when asked from Paseo.
   agentId?: string;
@@ -348,7 +352,7 @@ export function reduceProgress(
           big: event.big,
           background: event.background,
           files: event.files ?? [],
-          raisedBy: event.raisedBy,
+          revision: 1,
           ticketId: event.ticket,
           agentId: event.by,
           askedAt: event.ts,
@@ -360,12 +364,22 @@ export function reduceProgress(
         else question.answer = { source: event.source, choice: event.choice, words: event.words, changedCourse: event.changedCourse, at: event.ts };
         break;
       }
+      case "question.seal": {
+        const question = questions.get(event.id);
+        if (question) question.sealed = true;
+        break;
+      }
       case "question.update": {
         const question = questions.get(event.id);
+        if (question?.sealed || question?.answer) {
+          issues.push({ line, reason: `question ${event.id} is closed to edits` });
+          break;
+        }
         if (!question) {
           issues.push({ line, reason: `unknown question ${event.id}` });
           break;
         }
+        question.revision++;
         if (event.question !== undefined) question.question = event.question;
         if (event.background !== undefined) question.background = event.background;
         if (event.files !== undefined) question.files = [...question.files, ...event.files];

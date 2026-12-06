@@ -36,13 +36,7 @@ Done when `show` lists every ticket with an estimate.
 
 Move each ticket through `--status working --stage Build`, then the stages `Review`, `Fixes` and `Verify`, then `--status done`. Along the way, record what the user would want to see: `deliverable add` for anything reviewable, `activity add` for milestones, `ticker set` for what you are doing right now. Tag each with `--ticket` unless it covers the whole run.
 
-- An HTML deliverable opens in Paseo's preview, a sandboxed frame. Write the page for it:
-  - Keep it self-contained, with its CSS in the page and images embedded as data URIs. The preview blocks every script, style and image from the web.
-  - Keep the page's state in variables. localStorage, sessionStorage, cookies and IndexedDB throw an error.
-  - Show messages in the page. `alert`, `confirm`, `prompt` and `window.open` do nothing. `confirm` returns false and `prompt` returns null.
-  - Handle form input in a script. A form never submits.
-  - To copy text, select a hidden textarea and call `document.execCommand("copy")`. `navigator.clipboard` throws an error.
-  - Check that each script parses before you add the page. One syntax error stops that whole script, and the page can open blank.
+- Put review files in a non-ignored folder inside the Git worktree. Attach a screenshot for a rendered design, or a text file for a written report. Progress shows HTML as source, not an interactive page.
 - A ticket past its estimate with no update turns stuck. Keep its stage current, or raise its `--estimate`.
 - For a long job that reports how far it is, like a training run or a big import, put that on its ticket while it runs: `ticket update T07 --progress 73 --eta 16m --detail "Step 26000/36400"`. `--progress` takes a percent or a count like `26000/36400`, and `--eta` the time left like `1h 20m`, a clock time like `16:10`, or an ISO time. Report as often as every minute, from a loop or the job's own log; repeated reports don't clutter the dashboard. They go away when the ticket is done. Don't repeat the percent or time left in `ticker set`: the ticket already shows them, so the user would see them twice.
 - A ticket another session adds is part of the plan. Work it in order.

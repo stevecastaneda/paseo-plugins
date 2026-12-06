@@ -289,7 +289,8 @@ test("the shipped fallback names the installed launcher, including in delegated 
   assert.ok(skill.includes(String.raw`& "$env:USERPROFILE\.local\bin\paseo-progress.cmd" show`));
   assert.ok(skill.includes('"$HOME/.local/bin/paseo-progress" show'));
   const handoff = skill.match(/Put this in a subagent's prompt[\s\S]*?```text([\s\S]*?)```/)?.[1];
-  assert.ok(handoff?.includes(String.raw`& "$env:USERPROFILE\.local\bin\paseo-progress.cmd"`));
+  assert.ok(handoff);
+  assert.ok(handoff.includes(String.raw`& "$env:USERPROFILE\.local\bin\paseo-progress.cmd"`));
   assert.ok(handoff.includes('"$HOME/.local/bin/paseo-progress"'));
   assert.doesNotMatch(skill, /(?:`|\bor: )paseo-progress (?:--help|question|ticket|ticker|show)\b/);
 });

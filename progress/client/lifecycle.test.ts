@@ -94,11 +94,27 @@ test("an unchanged reply keeps the dashboard the panel already has", async () =>
   assert.equal(sent[0].since, "v1");
 });
 
-test("tapping a question reference copies it in the reply format", () => {
-  const h = clientHarness(directory, { "@getpaseo/plugin/client/ui": {} });
-  const { replyPrefix, replyWithChoice } = h.load("client/questions.tsx");
-  assert.equal(replyPrefix({ id: "Q7", title: "Row spacing" }), "Q7 (Row spacing): ");
-  assert.equal(replyWithChoice({ id: "Q7", title: "Row spacing" }, "B"), "Q7 (Row spacing): B", "an option's Copy button adds its letter");
+test("the clipboard and its confirmation use the same displayed reference and user choice or words", async () => {
+  const writes: string[] = [], notices: string[] = [];
+  let result = "ready";
+  const React = await import("react");
+  let messages: unknown;
+  const h = clientHarness(directory, {
+    react: { ...React, useContext: () => ({ locale: "en", messages }) },
+    "@getpaseo/plugin/client": { useRpc: () => async () => ({ result }) },
+    "@tanstack/react-query": { useQueryClient: () => ({ invalidateQueries() {} }) },
+    "@getpaseo/plugin/client/ui": { copyText: async (s: string) => writes.push(s), useToast: () => ({ show: (s: string) => notices.push(s), error() {} }) },
+  });
+  messages = h.load("client/i18n.ts").messagesFor("en");
+  const copy = h.load("client/questions.tsx").useCopy({ workspaceId: "w", workspaceDirectory: "/repo" });
+  const q = { id: "Q7", title: "Row spacing", question: "Which gap?", options: [{ letter: "B" }], binding: "seen" };
+  for (const answer of [undefined, { choice: "B" }, { words: "B" }, { words: "- wide\n- even" }]) assert.equal(await copy(q, answer), true);
+  assert.deepEqual(writes, ["Q7", "Q7 B", "Q7: B", "Q7:\n- wide\n- even"]);
+  assert.deepEqual(notices, writes.map(s => `Copied "${s}". Paste it to your agent.`));
+  assert.equal(await copy({ ...q, id: "Spacing" }), false);
+  result = "stale";
+  assert.equal(await copy(q, { choice: "B" }), false);
+  assert.equal(writes.length, 4);
 });
 
 function attentionWith(questions: number, stuck: number, run: { open?: boolean; panelOpened?: boolean } = {}) {

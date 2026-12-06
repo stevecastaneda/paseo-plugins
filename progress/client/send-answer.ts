@@ -17,7 +17,7 @@ export function useSendAnswer({ workspaceId, root }: { workspaceId: string; root
   const requestSend = useRpc(sendAnswer);
   const requestCancel = useRpc(cancelAnswer);
   const queryClient = useQueryClient();
-  const target = (question: Question) => ({ workspaceId, workspaceDirectory: root, questionId: question.id, askedAt: question.askedAt });
+  const target = (question: Question) => ({ workspaceId, workspaceDirectory: root, questionId: question.id, askedAt: question.askedAt, binding: question.binding ?? "", expected: question.given?.version ?? null });
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["progress", "dashboard"] });
   return {
     // Whether the server has the answer: sent, waiting, or held for another try.
@@ -32,8 +32,9 @@ export function useSendAnswer({ workspaceId, root }: { workspaceId: string; root
         else if (result === "queued") toast.show(m.queuedAnswer(question.id), { variant: "success" });
         else if (result === "gone") toast.error(m.sendAgentGone(question.id));
         else if (result === "closed") toast.error(m.sendClosed(question.id));
+        else if (result === "stale") toast.error(m.answerChanged(question.id));
         else toast.error(m.heldAnswer(question.id));
-        return result !== "gone" && result !== "closed";
+        return result === "sent" || result === "queued" || result === "held";
       } catch {
         toast.error(m.sendFailure(question.id));
         return false;
@@ -43,7 +44,8 @@ export function useSendAnswer({ workspaceId, root }: { workspaceId: string; root
     },
     async cancel(question: Question): Promise<void> {
       try {
-        await requestCancel(target(question));
+        const { canceled } = await requestCancel(target(question));
+        if (!canceled) toast.error(m.answerChanged(question.id));
       } catch {
         toast.error(m.cancelFailure(question.id));
       }

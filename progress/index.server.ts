@@ -1,15 +1,14 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { AnswerQueue, RETRY_MS, whenWorkingFrom } from "./server/answers";
+import { AnswerQueue, prepareCopy, RETRY_MS, whenWorkingFrom } from "./server/answers";
 import { handleGetAttention, handleGetDashboard, handleListFolders, handleMarkPanelOpened, handleSetHistoryFolder } from "./server/dashboard";
 import { handleInstallLauncher, handleLauncherStatus } from "./server/launcher";
-import { handleCanOpenOnHost, handleOpenDeliverable, handlePreviewDeliverable, handleReadDeliverablePiece } from "./server/open";
+import { handlePreviewDeliverable, handleReadDeliverablePiece } from "./server/open";
 import { mirrorQuestionMode } from "./server/question-mode";
 import { handleInstallSkill, handleReadSkill, handleSkillStatus, repairSkill } from "./server/skill";
 import { attachProgressTools, handleToolsStatus } from "./server/tool";
 import { handleDismissWhatsNew, handleGetWhatsNew } from "./server/whats-new";
 import {
   cancelAnswer,
-  canOpenOnHost,
   dismissWhatsNew,
   getAttention,
   getDashboard,
@@ -22,9 +21,9 @@ import {
   listFolders,
   readSkill,
   markPanelOpened,
-  openDeliverable,
   previewDeliverable,
   readDeliverablePiece,
+  prepareAnswerCopy,
   sendAnswer,
   setHistoryFolder,
 } from "./shared/rpc";
@@ -37,10 +36,8 @@ export default function contribute(server: PluginServerContext) {
     answers.capture(paseo);
     return { result: await answers.send(target, answer, now) };
   });
-  server.handle(cancelAnswer, async (target) => {
-    await answers.cancel(target);
-    return {};
-  });
+  server.handle(prepareAnswerCopy, async (target) => ({ result: await prepareCopy(target) }));
+  server.handle(cancelAnswer, async (target) => ({ canceled: await answers.cancel(target) }));
   server.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
     answers.capture(paseo);
     await answers.turnEnded(agent.id, outcome.kind);
@@ -51,8 +48,6 @@ export default function contribute(server: PluginServerContext) {
   server.handle(markPanelOpened, handleMarkPanelOpened);
   server.handle(getLauncherStatus, handleLauncherStatus);
   server.handle(installLauncher, handleInstallLauncher);
-  server.handle(openDeliverable, handleOpenDeliverable);
-  server.handle(canOpenOnHost, handleCanOpenOnHost);
   server.handle(previewDeliverable, handlePreviewDeliverable);
   server.handle(readDeliverablePiece, handleReadDeliverablePiece);
   server.handle(getSkillStatus, handleSkillStatus);

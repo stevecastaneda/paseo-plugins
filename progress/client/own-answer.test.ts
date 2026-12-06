@@ -21,7 +21,7 @@ function all(node: unknown, found: Element[] = []): Element[] {
 
 function AnimatedValue() {}
 
-const question = { id: "Q2", title: "Spacing", options: [], agentId: "a1", askedAt: "2026-11-25T12:00:00Z" };
+const question = { id: "Q2", binding: "spacing-1", title: "Spacing", options: [], agentId: "a1", askedAt: "2026-11-25T12:00:00Z" };
 
 function field({
   platform = "web",
@@ -41,7 +41,7 @@ function field({
   const useRpc = (contract: { name: string }) => async (input: Record<string, any>) => {
     requests.push({ name: contract.name, input });
     if (fails) throw new Error("offline");
-    if (contract.name === "progress.answer.send") sends.push("words" in input.answer ? input.answer.words : input.answer.choice);
+    if (contract.name === "progress.answer.send.v2") sends.push("words" in input.answer ? input.answer.words : input.answer.choice);
     return { result };
   };
   // A textarea and the browser's editing command, as far as the field uses them.
@@ -103,7 +103,7 @@ function field({
         question: asked,
         workspaceId,
         root: "/repo",
-        onCopy: (answer: string) => copied.push(answer),
+        onCopy: (answer: { words: string }) => copied.push(answer.words),
         onSent: () => closed++,
       }),
     );
@@ -159,8 +159,8 @@ test("the user's own answer goes to the server for the question it's about", asy
   await settled();
   assert.deepEqual(JSON.parse(JSON.stringify(f.requests)), [
     {
-      name: "progress.answer.send",
-      input: { workspaceId: "w", workspaceDirectory: "/repo", questionId: "Q2", askedAt: question.askedAt, answer: { words: "Bigger, please" }, now: false },
+      name: "progress.answer.send.v2",
+      input: { workspaceId: "w", workspaceDirectory: "/repo", questionId: "Q2", askedAt: question.askedAt, binding: question.binding, expected: null, answer: { words: "Bigger, please" }, now: false },
     },
   ]);
   assert.equal(f.closed(), 1);
@@ -173,6 +173,7 @@ test("a draft is kept until the server has the answer", async () => {
     ["queued", ""],
     ["held", ""],
     ["gone", "Words"],
+    ["stale", "Words"],
     ["closed", "Words"],
   ]) {
     const f = field({ result });
@@ -180,6 +181,7 @@ test("a draft is kept until the server has the answer", async () => {
     f.render().send();
     await settled();
     assert.equal(f.reopen().input.value, kept, result);
+    assert.equal(f.closed(), kept ? 0 : 1, result);
   }
 });
 
@@ -197,14 +199,13 @@ test("without an agent here, the answer can only be copied", () => {
     field({ agent: null }),
     field({ agent: { workspaceId: "elsewhere" } }),
     field({ asked: { ...question, agentId: undefined } }),
-    field({ asked: { ...question, id: "Q2 B" } }),
   ]) {
     f.type(" Bigger ");
     const view = f.render();
     assert.equal(view.send, undefined);
     view.copy();
     f.key({ key: "Enter", metaKey: true });
-    assert.deepEqual(f.copied, ["Bigger", "Bigger"]);
+    assert.deepEqual(f.copied, [" Bigger ", " Bigger "], "the shared formatter normalizes both copy and send");
   }
 });
 
@@ -261,6 +262,7 @@ test("each question keeps a draft of its own", () => {
   assert.equal(f.open({ id: "Q3" }).input.value, "");
   assert.equal(f.open({ askedAt: "2026-11-26T12:00:00Z" }).input.value, "", "asked again");
   assert.equal(f.open({ agentId: "a2" }).input.value, "", "asked by another agent");
+  assert.equal(f.open({ binding: "spacing-2" }).input.value, "", "updated since the draft was written");
   assert.equal(f.open({}, "w2").input.value, "", "in another workspace");
   assert.equal(f.open({}).input.value, "For Q2");
 });

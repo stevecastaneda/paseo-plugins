@@ -2,8 +2,8 @@
 // dashboard the panel would get.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, truncate, utimes, writeFile } from "node:fs/promises";
-import { hostname, tmpdir } from "node:os";
+import { appendFile, link, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, truncate, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -18,13 +18,9 @@ import { finishedToFold, headlineText, livenessOf, statusLineState, type Ticket 
 import { defaultLauncherPath, installLauncher, launcherStatus, paseoCommands } from "./launcher.ts";
 import { defaultSkillPaths, retiredSkillPaths, retireSkill, skillDocument, skillSource, skillStatus, syncSkill } from "./skill.ts";
 import {
-  canOpenFiles,
-  hostOpener,
   MAX_FOLDER_ENTRIES,
   MAX_PREVIEW_BYTES,
   MAX_PREVIEW_TEXT_BYTES,
-  openCommand,
-  openDeliverable,
   PIECE_BYTES,
   PIECED_LIMIT_BYTES,
   previewDeliverable,
@@ -34,13 +30,9 @@ import {
   attachmentIcon,
   canPreview,
   deliverableAttachment,
-  isPage,
-  opensInTab,
   findAttachment,
   folderAttachments,
   imageMimeType,
-  isFolder,
-  opensOnHost,
 } from "../shared/attachments.ts";
 import { runFileName } from "./store.ts";
 import { mirrorQuestionMode, questionModePath, readQuestionMode, writeQuestionMode } from "./question-mode.ts";
@@ -54,6 +46,7 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 // Working files live under the home folder, so each test run gets its own.
 const HOME = await realpath(await mkdtemp(join(tmpdir(), "progress-home-")));
 process.env.HOME = HOME;
+process.env.USERPROFILE = HOME;
 test.after(() => rm(HOME, { recursive: true, force: true }));
 // Scripts these tests run read the folder's dashboard, not the workspace of the agent running the tests.
 delete process.env.PASEO_WORKSPACE_ID;
@@ -139,7 +132,7 @@ test("a name starting with two dots is inside the worktree", async (t) => {
   await writeFile(join(w.directory, "..notes", "a.md"), "# A");
   await w.run("deliverable", "add", "Notes", "..notes/a.md");
   const { dashboard } = await w.dashboard();
-  assert.equal(dashboard.deliverables[0].path, "..notes/a.md");
+  assert.equal(dashboard.deliverables[0].path, join("..notes", "a.md"));
   assert.deepEqual(await previewDeliverable(w.dashboardAt, "D1"), { kind: "markdown", markdown: "# A", bytes: 3, truncated: false });
 });
 
@@ -1427,15 +1420,16 @@ test("deliverables are listed newest first with root-relative paths, their ticke
   });
   assert.equal(fromBelow, 0);
   await w.run("deliverable", "add", "Preview", "https://example.com/preview");
-  await w.run("deliverable", "add", "Outside", "/tmp/elsewhere.png");
+  const outside = join(w.directory, "..", "elsewhere.png");
+  await w.run("deliverable", "add", "Outside", outside);
   const { dashboard } = await w.dashboard();
   assert.deepEqual(
     dashboard.deliverables.map(({ id, path, url, kind, ticketLabel }) => ({ id, path, url, kind, ticketLabel })),
     [
-      { id: "D4", path: "/tmp/elsewhere.png", url: undefined, kind: "screenshot", ticketLabel: undefined },
+      { id: "D4", path: outside, url: undefined, kind: "screenshot", ticketLabel: undefined },
       { id: "D3", path: undefined, url: "https://example.com/preview", kind: "link", ticketLabel: undefined },
-      { id: "D2", path: "packages/app/report.html", url: undefined, kind: "report", ticketLabel: undefined },
-      { id: "D1", path: ".scratch/shots/", url: undefined, kind: "folder", ticketLabel: "Ticket 03" },
+      { id: "D2", path: join("packages", "app", "report.html"), url: undefined, kind: "report", ticketLabel: undefined },
+      { id: "D1", path: `${join(".scratch", "shots")}/`, url: undefined, kind: "folder", ticketLabel: "Ticket 03" },
     ],
   );
   assert.equal((await w.run("deliverable", "remove", "d2")).text, "Removed D2: Review report");
@@ -1695,90 +1689,71 @@ test("on Windows the launcher gets a .cmd beside it, and Paseo is looked for whe
   assert.deepEqual(paseoCommands({}, "darwin"), ["paseo", "/Applications/Paseo.app/Contents/Resources/bin/paseo"]);
 });
 
-test("a local deliverable opens on the daemon host by id, only inside the worktree", async (t) => {
-  const w = await screenshotRun(t);
-  await mkdir(join(w.directory, "reports"), { recursive: true });
-  await writeFile(join(w.directory, "reports", "review.pdf"), "%PDF");
-  await w.run("deliverable", "add", "Review", "reports/review.pdf");
-  await w.run("deliverable", "add", "Gone", "reports/missing.pdf");
-  await w.run("deliverable", "add", "Outside", tmpdir());
-  await w.run("deliverable", "add", "Preview", "https://example.com");
-  const opened: string[] = [];
-  const opener = async (path: string) => {
-    opened.push(path);
-  };
-  const root = await realpath(w.directory);
-  assert.deepEqual(await openDeliverable(w.dashboardAt, "D1", opener), { opened: join(root, "reports", "review.pdf") });
-  assert.deepEqual(opened, [join(root, "reports", "review.pdf")]);
-  await assert.rejects(openDeliverable(w.dashboardAt, "D2", opener), /reports\/missing\.pdf no longer exists/);
-  await assert.rejects(openDeliverable(w.dashboardAt, "D3", opener), /is outside this worktree/);
-  await assert.rejects(openDeliverable(w.dashboardAt, "D4", opener), /No local deliverable D4/, "web links are not opened on the host");
-  await assert.rejects(openDeliverable(w.dashboardAt, "D9", opener), /No local deliverable D9/);
-  assert.equal(opened.length, 1);
-});
-
-test("only files whose default app shows them open on the host, and the panel offers Open for exactly those", async (t) => {
+test("attachment authorization denies ignored benign fixtures for every reference and piece route", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");
-  const shown = [
-    "shot.png",
-    "photo.JPG",
-    "demo.mp4",
-    "clip.mov",
-    "voice.mp3",
-    "take.wav",
-    "spec.pdf",
-    "notes.txt",
-    "README.md",
-    "data.json",
-    "rows.csv",
-    "run.log",
-  ];
-  const refused = [
-    "run.command",
-    "report.bat",
-    "setup.exe",
-    "build.sh",
-    "launch.desktop",
-    "tool.jar",
-    "script.js",
-    "macro.docm",
-    "page.html",
-    "page.htm",
-    "logo.svg",
-    "plain",
-  ];
-  for (const name of [...shown, ...refused]) await writeFile(join(w.directory, name), "x");
-  await mkdir(join(w.directory, "Tool.app", "Contents"), { recursive: true });
-  await mkdir(join(w.directory, "shots.png"));
-  // A link named like a picture that leads to a script opens as the script would.
-  await symlink(join(w.directory, "run.command"), join(w.directory, "cover.png"));
-  const all = [...shown, ...refused, "Tool.app/", "shots.png/", "cover.png"];
-  for (const name of all) await w.run("deliverable", "add", name, name);
-  const { dashboard } = await w.dashboard();
-  const opened: string[] = [];
-  const outcomes: Record<string, boolean> = {};
-  for (const deliverable of dashboard.deliverables) {
-    const result = await openDeliverable(w.dashboardAt, deliverable.id, async (path) => {
-      opened.push(basename(path));
-    }).then(
-      () => true,
-      (error: Error) => {
-        assert.match(error.message, /^Progress opens only images, video, audio, PDFs and text files, not /);
-        return false;
-      },
-    );
-    outcomes[deliverable.title] = result;
+  await mkdir(join(w.directory, "reports"));
+  await writeFile(join(w.directory, ".gitignore"), "reports/private.*\nreports/staged.txt\n");
+  const names = ["private.txt", "private.html", "private.pdf", "private.mp4", "staged.txt"];
+  for (const name of names) {
+    await writeFile(join(w.directory, "reports", name), "benign attachment fixture");
+    await w.run("deliverable", "add", name, `reports/${name}`);
   }
-  assert.deepEqual(opened.toSorted(), shown.toSorted(), "nothing that can run, and no page or folder, reaches the default app");
-  for (const deliverable of dashboard.deliverables) {
-    const attachment = deliverableAttachment(deliverable);
-    assert.equal(
-      !isFolder(attachment) && opensOnHost(attachment.path!),
-      outcomes[deliverable.title] || deliverable.title === "cover.png",
-      `the panel and the server agree on ${deliverable.title}`,
-    );
+  await git(w.directory, "add", "-f", "reports/staged.txt");
+  await w.run("ticket", "add", "Read report", "--estimate", "5", "--source", "reports/private.txt");
+  await w.run("question", "ask", "Report", "Which report?", "--recommend", "A", "--file", "reports/private.html", "--file", "reports/private.pdf");
+  await w.run("deliverable", "add", "Reports", "reports/");
+  for (const ref of ["D1", "D2", "D3", "D4", "D5", "T01.source", "Q1.1", "Q1.2", "D6/private.pdf"]) {
+    await assert.rejects(previewDeliverable(w.dashboardAt, ref), /private files/, ref);
   }
+  for (const ref of ["D3", "D4", "Q1.2", "D6/private.pdf"]) {
+    await assert.rejects(readDeliverablePiece(w.dashboardAt, ref, 0), /private files/, ref);
+  }
+  assert.deepEqual(await previewDeliverable(w.dashboardAt, "D6"), { kind: "folder", entries: [], truncated: false });
+});
+
+test("attachment authorization admits negations and ordinary names while filtering private folder entries", async (t) => {
+  const w = await worktree(t);
+  await w.run("start", "Run");
+  await mkdir(join(w.directory, "reports", "private"), { recursive: true });
+  await mkdir(join(w.directory, "reports", "nested", ".git"), { recursive: true });
+  await writeFile(join(w.directory, ".gitignore"), "reports/*.txt\n!reports/allowed note.txt\nreports/private/\n");
+  await writeFile(join(w.directory, "reports", "allowed note.txt"), "Allowed fixture");
+  await writeFile(join(w.directory, "reports", "ignored.txt"), "Ignored fixture");
+  await writeFile(join(w.directory, "reports", "private", "note.md"), "Private fixture");
+  await writeFile(join(w.directory, "reports", "nested", "note.md"), "Nested fixture");
+  await w.run("deliverable", "add", "Reports", "reports/");
+  assert.deepEqual(await previewDeliverable(w.dashboardAt, "D1"), {
+    kind: "folder", entries: [{ name: "allowed note.txt", folder: false }], truncated: false,
+  });
+  assert.deepEqual(await previewDeliverable(w.dashboardAt, "D1/allowed note.txt"), {
+    kind: "text", text: "Allowed fixture", bytes: 15, truncated: false,
+  });
+  for (const ref of ["D1/private/note.md", "D1/nested/note.md"]) await assert.rejects(previewDeliverable(w.dashboardAt, ref), /private files/);
+});
+
+test("attachment authorization refuses Git metadata and fails closed without Git verification", async (t) => {
+  const w = await worktree(t);
+  await w.run("start", "Run");
+  await writeFile(join(w.directory, ".git", "attachment-note.txt"), "Benign metadata fixture");
+  await writeFile(join(w.directory, "note.txt"), "Benign allowed fixture");
+  await w.run("deliverable", "add", "Metadata", ".git/attachment-note.txt");
+  await w.run("deliverable", "add", "Note", "note.txt");
+  await assert.rejects(previewDeliverable(w.dashboardAt, "D1"), /private files/);
+  await rm(join(w.directory, ".git"), { recursive: true, force: true });
+  await assert.rejects(previewDeliverable(w.dashboardAt, "D2"), /could not verify Git ignore rules/);
+});
+
+test("attachment authorization refuses hardlinks and directory junctions to benign fixtures", async (t) => {
+  const w = await worktree(t);
+  await w.run("start", "Run");
+  await mkdir(join(w.directory, "reports"));
+  await writeFile(join(w.directory, "reports", "note.txt"), "Benign linked fixture");
+  await link(join(w.directory, "reports", "note.txt"), join(w.directory, "copy.txt"));
+  await symlink(join(w.directory, "reports"), join(w.directory, "alias"), "junction");
+  await w.run("deliverable", "add", "Copy", "copy.txt");
+  await w.run("deliverable", "add", "Alias", "alias/");
+  for (const ref of ["D1", "D2", "D2/note.txt"]) await assert.rejects(previewDeliverable(w.dashboardAt, ref), /private files/);
 });
 
 test("a folder deliverable previews as its files, each found by the folder's id", async (t) => {
@@ -1826,34 +1801,22 @@ test("a folder deliverable previews as its files, each found by the folder's id"
   assert.deepEqual(await previewDeliverable(w.dashboardAt, "D1/step 2.md"), { kind: "markdown", markdown: "# Two", bytes: 5, truncated: false });
   assert.deepEqual(await previewDeliverable(w.dashboardAt, "D1/older"), { kind: "folder", entries: [{ name: "first.md", folder: false }], truncated: false });
   assert.deepEqual(await previewDeliverable(w.dashboardAt, "D1/older/first.md"), { kind: "markdown", markdown: "# First", bytes: 7, truncated: false });
-  const opened: string[] = [];
-  await openDeliverable(w.dashboardAt, "D1/older/first.md", async (path) => {
-    opened.push(path);
-  });
-  assert.deepEqual(opened, [join(await realpath(w.directory), "shots", "older", "first.md")]);
 });
 
-test("a file inside a folder deliverable can't step out of the folder or the worktree", async (t) => {
+test("a folder attachment cannot select outside its recorded folder or worktree", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");
   await mkdir(join(w.directory, "shots"));
-  await writeFile(join(w.directory, "secret.md"), "# Secret");
+  await writeFile(join(w.directory, "note.md"), "# Benign note");
   const away = await mkdtemp(join(tmpdir(), "progress-away-"));
   t.after(() => rm(away, { recursive: true, force: true }));
-  await writeFile(join(away, "x.md"), "# Away");
-  await symlink(join(away, "x.md"), join(w.directory, "shots", "link.md"));
+  await writeFile(join(away, "note.pdf"), "%PDF benign fixture");
   await w.run("deliverable", "add", "Screenshots", "shots/");
-  await assert.rejects(previewDeliverable(w.dashboardAt, "D1/../secret.md"), /secret\.md is outside shots\//);
-  await assert.rejects(
-    previewDeliverable(w.dashboardAt, `D1/${join(w.directory, "secret.md")}`),
-    /^Error: shots\/.+\/secret\.md no longer exists/,
-    "an absolute path is read inside the folder",
-  );
-  assert.deepEqual(await previewDeliverable(w.dashboardAt, "D1/link.md"), { kind: "outside" }, "a link out of the worktree isn't followed");
-  await assert.rejects(
-    openDeliverable(w.dashboardAt, "D9/a.md", async () => {}),
-    /No local deliverable D9/,
-  );
+  await w.run("deliverable", "add", "Outside", join(away, "note.pdf"));
+  assert.deepEqual(await previewDeliverable(w.dashboardAt, "D1/../note.md"), { kind: "outside" });
+  assert.deepEqual(await previewDeliverable(w.dashboardAt, "D2"), { kind: "outside" });
+  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D2", 0), /outside this worktree/);
+  await assert.rejects(previewDeliverable(w.dashboardAt, "D9/a.md"), /No local deliverable D9/);
 });
 
 test("a folder with more entries than the preview lists says it stopped", async (t) => {
@@ -1865,25 +1828,6 @@ test("a folder with more entries than the preview lists says it stopped", async 
   const listed = await previewDeliverable(w.dashboardAt, "D1");
   assert.equal(listed.kind === "folder" && listed.entries.length, MAX_FOLDER_ENTRIES);
   assert.equal(listed.kind === "folder" && listed.truncated, true);
-});
-
-test("a Linux server with no desktop says it can't open files, and the preview hides Open", async (t) => {
-  const w = await worktree(t);
-  await w.run("start", "Run");
-  await writeFile(join(w.directory, "report.pdf"), "%PDF");
-  await w.run("deliverable", "add", "Report", "report.pdf");
-  const bin = await mkdtemp(join(tmpdir(), "progress-bin-"));
-  const empty = await mkdtemp(join(tmpdir(), "progress-empty-"));
-  t.after(() => Promise.all([bin, empty].map((path) => rm(path, { recursive: true, force: true }))));
-  const server = { PATH: empty };
-  await assert.rejects(openDeliverable(w.dashboardAt, "D1", hostOpener("linux", server)), { message: `Can't open files on ${hostname()}` });
-  assert.equal(canOpenFiles("linux", server), false, "no desktop and no xdg-open");
-  await writeFile(join(bin, "xdg-open"), "#!/bin/sh\n", { mode: 0o755 });
-  assert.equal(canOpenFiles("linux", { PATH: bin }), false, "xdg-open without a desktop session");
-  assert.equal(canOpenFiles("linux", { PATH: empty, DISPLAY: ":0" }), false, "a desktop session without xdg-open");
-  assert.equal(canOpenFiles("linux", { PATH: bin, WAYLAND_DISPLAY: "wayland-0" }), true);
-  assert.equal(canOpenFiles("darwin", {}), true);
-  assert.equal(canOpenFiles("win32", {}), true);
 });
 
 test("every screen gives an attachment the same icon, and SVGs preview only where a browser draws them", async (t) => {
@@ -1898,13 +1842,13 @@ test("every screen gives an attachment the same icon, and SVGs preview only wher
   const logo = dashboard.deliverables.find((entry) => entry.title === "Logo")!;
   assert.equal(logo.kind, "screenshot");
   const questionFile = findAttachment(dashboard, `${dashboard.questions.open[0].id}.1`)!;
-  assert.deepEqual([questionFile.title, questionFile.path, attachmentIcon(questionFile)], ["Current", "art/logo.svg", "Image"]);
+  assert.deepEqual([questionFile.title, questionFile.path, attachmentIcon(questionFile)], ["Current", join("art", "logo.svg"), "Image"]);
   assert.equal(canPreview(questionFile, { browser: true }), true);
   assert.equal(canPreview(questionFile, { browser: false }), false, "phone apps can't draw SVG");
   assert.equal(canPreview({ ref: "D9", title: "Shot", path: "a.png" }, { browser: false }), true);
 });
 
-test("a Markdown deliverable previews with its links pointed at its own folder, and MDX stays plain", async (t) => {
+test("a Markdown deliverable returns unchanged source without authorizing embedded destinations, and MDX stays plain", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");
   const workspace = join(w.directory, "app");
@@ -1915,13 +1859,12 @@ test("a Markdown deliverable previews with its links pointed at its own folder, 
   await writeFile(join(w.directory, "docs", "intro.mdx"), "import X from './x'\n\n[a](b.md)\n");
   await w.run("deliverable", "add", "Report", "docs/report/README.md");
   await w.run("deliverable", "add", "Intro", "docs/intro.mdx");
-  const folder = join(w.directory, "docs", "report");
-  const expected = report.replace("shots/home page.png", `${folder}/shots/home%20page.png`).replace("../spec.md#L4", `${join(w.directory, "docs")}/spec.md#L4`);
+  const expected = report.replace("shots/home page.png", "<shots/home page.png>");
   for (const directory of [w.directory, workspace]) {
     assert.deepEqual(
       await previewDeliverable(panelDashboardAt({ workspaceId: "ws-1", workspaceDirectory: directory }), "D1"),
       { kind: "markdown", markdown: expected, bytes: Buffer.byteLength(report) + 2, truncated: false },
-      "resolved from the file's folder in the worktree, whichever workspace asks",
+      "only the selected file is returned, whichever workspace asks",
     );
   }
   assert.deepEqual(await previewDeliverable(w.dashboardAt, "D2"), { kind: "text", text: "import X from './x'\n\n[a](b.md)\n", bytes: 31, truncated: false });
@@ -1949,7 +1892,7 @@ test("image and text deliverables preview, only inside the worktree", async (t) 
   assert.deepEqual(await previewDeliverable(w.dashboardAt, "D2"), { kind: "markdown", markdown: "# Notes", bytes: 7, truncated: false });
   await writeFile(join(w.directory, "shots", "data.bin"), "x");
   await w.run("deliverable", "add", "Data", "shots/data.bin");
-  await assert.rejects(previewDeliverable(w.dashboardAt, "D5"), /isn't an image, video, PDF or text file/);
+  await assert.rejects(previewDeliverable(w.dashboardAt, "D5"), /is not an image, video, PDF or text file/);
   await assert.rejects(previewDeliverable(w.dashboardAt, "D3"), /too large to preview/);
   assert.deepEqual(await previewDeliverable(w.dashboardAt, "D4"), { kind: "outside" });
   const longLog = "x".repeat(MAX_PREVIEW_TEXT_BYTES + 10);
@@ -1982,18 +1925,16 @@ test("image and text deliverables preview, only inside the worktree", async (t) 
   assert.equal(imageMimeType("report.html"), null);
 });
 
-test("an HTML report opens in Paseo's own preview, so Progress neither previews it nor hands it to the host", async (t) => {
+test("an HTML attachment previews as inert source through the authorized reader", async (t) => {
   const w = await screenshotRun(t);
   await mkdir(join(w.directory, "report"), { recursive: true });
   await writeFile(join(w.directory, "report", "index.html"), "<h1>Report</h1>");
   await w.run("deliverable", "add", "Report", "report/index.html");
-  await assert.rejects(previewDeliverable(w.dashboardAt, "D1"), /report\/index\.html isn't an image, video, PDF or text file/);
+  assert.deepEqual(await previewDeliverable(w.dashboardAt, "D1"), { kind: "text", text: "<h1>Report</h1>", bytes: 15, truncated: false });
   const report = findAttachment((await readProgress(w.dashboardAt)).dashboard, "D1")!;
   assert.equal(attachmentIcon(report), "FileCode");
-  assert.equal(isPage(report), true, "its row links to the file, which Paseo opens in a tab");
-  assert.equal(canPreview(report, { browser: true }), false);
-  assert.equal(opensOnHost(report.path!), false, "a page never opens in the host's browser, where its scripts could read the user's files");
-  assert.equal(isPage({ ref: "D2", title: "Site", path: "site.html/", kind: "folder" }), false, "a folder named like a page lists its files");
+  assert.equal(canPreview(report, { browser: true }), true);
+  assert.equal(canPreview(report, { browser: false }), true);
 });
 
 test("a video previews as its type and size, then arrives in pieces", async (t) => {
@@ -2046,10 +1987,6 @@ test("a PDF previews as its size, then arrives in pieces, in a browser only", as
   assert.notEqual(attachmentIcon(spec), attachmentIcon({ ref: "D9", title: "Clip", path: "clip.mp4" }), "a PDF doesn't look like a video");
   assert.equal(canPreview(spec, { browser: true }), true);
   assert.equal(canPreview(spec, { browser: false }), false, "the phone apps can't show a PDF in a dialog");
-  assert.equal(opensInTab(spec, { platform: "ios" }), true, "iPhone and iPad show it only in a tab");
-  assert.equal(opensInTab(spec, { platform: "web" }), true, "desktop gets a bigger view than the dialog");
-  assert.equal(opensInTab(spec, { platform: "android" }), false, "Android's viewer can't show a PDF");
-  assert.equal(opensInTab(findAttachment(dashboard, "D3")!, { platform: "ios" }), false, "only PDFs get the button");
   assert.deepEqual(await previewDeliverable(w.dashboardAt, "D1"), { kind: "pdf", bytes: pdf.length });
   const first = await readDeliverablePiece(w.dashboardAt, "D1", 0);
   const second = await readDeliverablePiece(w.dashboardAt, "D1", PIECE_BYTES);
@@ -2058,6 +1995,8 @@ test("a PDF previews as its size, then arrives in pieces, in a browser only", as
   await assert.rejects(previewDeliverable(w.dashboardAt, "D2"), /too large to preview/);
   await assert.rejects(readDeliverablePiece(w.dashboardAt, "D2", 0), /too large to preview/);
   await assert.rejects(readDeliverablePiece(w.dashboardAt, "D3", 0), /isn't a video or PDF/, "a Markdown file doesn't come in pieces");
+  await writeFile(join(w.directory, ".gitignore"), "docs/spec.PDF\n");
+  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D1", PIECE_BYTES), /private files/, "later pieces recheck authorization rather than trusting the metadata preview");
 });
 
 test("question attachments take paths or links, and open and preview like deliverables", async (t) => {
@@ -2087,13 +2026,13 @@ test("question attachments take paths or links, and open and preview like delive
   assert.deepEqual(
     dashboard.questions.open[0].files,
     [
-      { path: "shots/before.png", label: "Before" },
+      { path: join("shots", "before.png"), label: "Before" },
       { url: "https://example.com/preview?id=7&tab=2", label: "Live preview" },
       { url: "https://example.com/?q=1" },
     ],
     "an = after a query key stays in the URL",
   );
-  assert.equal(findAttachment(dashboard, "Q1.1")?.path, "shots/before.png");
+  assert.equal(findAttachment(dashboard, "Q1.1")?.path, join("shots", "before.png"));
   assert.equal(findAttachment(dashboard, "Q1.2")?.path, undefined, "links are not opened on the host");
   assert.equal(findAttachment(dashboard, "Q1.4"), null);
   assert.deepEqual(await previewDeliverable(w.dashboardAt, "Q1.1"), {
@@ -2101,25 +2040,10 @@ test("question attachments take paths or links, and open and preview like delive
     dataUri: `data:image/png;base64,${png.toString("base64")}`,
     bytes: png.length,
   });
-  const opened: string[] = [];
-  await openDeliverable(w.dashboardAt, "Q1.1", async (path) => {
-    opened.push(path);
-  });
-  assert.deepEqual(opened, [join(await realpath(w.directory), "shots", "before.png")]);
-  await assert.rejects(
-    openDeliverable(w.dashboardAt, "Q1.9", async () => {}),
-    /No local attachment Q1\.9/,
-  );
+  await assert.rejects(previewDeliverable(w.dashboardAt, "Q1.9"), /No local attachment Q1\.9/);
   const ftp = await w.run("question", "update", "Q1", "--file", "ftp://example.com/x");
   assert.equal(ftp.code, 1);
   assert.match(ftp.text, /Only http\(s\) URLs/);
-});
-
-test("plain-text deliverables open in the default browser; pictures, video, audio and PDFs in their usual app", () => {
-  assert.deepEqual(openCommand("/w/spec.md", "darwin", "com.google.chrome"), ["open", ["-b", "com.google.chrome", "/w/spec.md"]]);
-  assert.deepEqual(openCommand("/w/NOTES.TXT", "darwin", null), ["open", ["-b", "com.apple.Safari", "/w/NOTES.TXT"]], "Safari when no default browser is set");
-  assert.deepEqual(openCommand("/w/shot.png", "darwin", "com.google.chrome"), ["open", ["/w/shot.png"]]);
-  assert.deepEqual(openCommand("/w/spec.md", "linux", null), ["xdg-open", ["/w/spec.md"]]);
 });
 
 test("Install skill copies the skill for every agent, updates only its own copies, and never replaces another file", async (t) => {
@@ -2435,6 +2359,102 @@ test("saving run history is opt-in: one file per run in the chosen folder, in ev
   await repo.run(repo.directory, "activity", "add", "Not saved");
   assert.doesNotMatch(await readFile(join(repo.directory, "history", runFileName(minutes(0).toISOString(), "Second run")), "utf8"), /Not saved/);
   assert.ok(await readFile(join(repo.directory, "history", first), "utf8"), "files already saved stay");
+});
+
+test("history folder names round-trip through local config without changing their spelling", async (t) => {
+  const repo = await newRepo(t);
+  const input = { workspaceId: "ws-1", workspaceDirectory: repo.directory };
+  const names = process.platform === "win32" ? [" notes", "notes and plans"] : [" notes", "notes and plans", "notes ", "line\nbreak"];
+  for (const name of names) {
+    await mkdir(join(repo.directory, name));
+    assert.ok((await handleListFolders({ ...input, folder: "" }, context)).folders.includes(name));
+    assert.deepEqual(await handleSetHistoryFolder({ ...input, folder: name }, context), { savedTo: name });
+    assert.equal(await git(repo.directory, "config", "--local", "--null", "--get", "paseo-progress.saveRuns"), `${name}\0`);
+    assert.equal((await repo.run(repo.directory, "start", "Sample")).code, 0);
+    assert.deepEqual(await readdir(join(repo.directory, name)), [runFileName(minutes(0).toISOString(), "Sample")]);
+  }
+  if (process.platform === "win32") await assert.rejects(handleSetHistoryFolder({ ...input, folder: "notes " }, context), /Windows name/);
+});
+
+test("history rechecks nested Git markers and folder junctions on selection, browsing and export", async (t) => {
+  const repo = await newRepo(t);
+  const input = { workspaceId: "ws-1", workspaceDirectory: repo.directory };
+  const docs = join(repo.directory, "docs");
+  const list = (folder: string) => handleListFolders({ ...input, folder }, context);
+  const select = (folder: string) => handleSetHistoryFolder({ ...input, folder }, context);
+  await mkdir(docs);
+  await select("docs/runs");
+  for (const kind of ["directory", "file", "junction"] as const) {
+    const marker = join(docs, ".git");
+    if (kind === "directory") await mkdir(marker);
+    if (kind === "file") await writeFile(marker, "local fixture");
+    if (kind === "junction") {
+      const other = await realpath(await mkdtemp(join(tmpdir(), "progress-other-folder-")));
+      t.after(() => rm(other, { recursive: true, force: true }));
+      await rm(docs, { recursive: true });
+      await symlink(other, docs, "junction");
+    }
+    assert.ok(!(await list("")).folders.includes("docs"), kind);
+    await assert.rejects(list("docs/runs"), /inside this repo/);
+    await assert.rejects(select("docs/runs"), /inside this repo/);
+    assert.equal((await repo.run(repo.directory, "start", "Sample")).code, 0);
+    assert.deepEqual(await readdir(docs), kind === "junction" ? [] : [".git"], kind);
+    if (kind !== "junction") await rm(marker, { recursive: true });
+  }
+});
+
+test("history respects a submodule recorded in the index before it has a checkout", async (t) => {
+  const repo = await newRepo(t);
+  const input = { workspaceId: "ws-1", workspaceDirectory: repo.directory, folder: "docs/notes" };
+  await handleSetHistoryFolder(input, context);
+  await git(repo.directory, "commit", "--allow-empty", "-qm", "Sample");
+  const commit = (await git(repo.directory, "rev-parse", "HEAD")).trim();
+  await git(repo.directory, "update-index", "--add", "--cacheinfo", `160000,${commit},docs`);
+  await assert.rejects(handleSetHistoryFolder(input, context), /inside this repo/);
+  await assert.rejects(handleListFolders(input, context), /inside this repo/);
+  assert.equal((await repo.run(repo.directory, "start", "Sample")).code, 0);
+  assert.deepEqual(await readdir(repo.directory), [".git"]);
+});
+
+test("history preserves a basename collision, including files with another hard link", async (t) => {
+  const repo = await newRepo(t);
+  const target = join(repo.directory, "notes");
+  await mkdir(target);
+  await handleSetHistoryFolder({ workspaceId: "ws-1", workspaceDirectory: repo.directory, folder: "notes" }, context);
+  const name = runFileName(minutes(0).toISOString(), "Sample");
+  await writeFile(join(target, name), "existing notes");
+  await repo.run(repo.directory, "start", "Sample");
+  await repo.run(repo.directory, "activity", "add", "First update");
+  const files = await readdir(target);
+  assert.equal(files.length, 2);
+  const alternate = join(target, files.find((file) => file !== name)!);
+  assert.match(await readFile(alternate, "utf8"), /First update/);
+  assert.equal(await readFile(join(target, name), "utf8"), "existing notes");
+
+  // A second name for our previous export no longer represents a private copy.
+  const copy = join(repo.directory, "sample-copy.jsonl");
+  await link(alternate, copy);
+  const before = await readFile(copy, "utf8");
+  await repo.run(repo.directory, "activity", "add", "Second update");
+  assert.equal(await readFile(alternate, "utf8"), before);
+  assert.equal(await readFile(copy, "utf8"), before);
+  assert.equal(await readFile(join(target, name), "utf8"), "existing notes");
+  assert.match(await readFile(join(outsideDirectory(repo.directory), "progress.jsonl"), "utf8"), /Second update/);
+});
+
+test("history distinguishes separate runs with identical titles and start times", async (t) => {
+  const repo = await newRepo(t);
+  await handleSetHistoryFolder({ workspaceId: "ws-1", workspaceDirectory: repo.directory, folder: "notes" }, context);
+  await repo.run(repo.directory, "start", "Sample");
+  await repo.run(repo.directory, "activity", "add", "First entry");
+  await repo.run(repo.directory, "start", "Sample");
+  await repo.run(repo.directory, "activity", "add", "Second entry");
+  const folder = join(repo.directory, "notes");
+  const files = await readdir(folder);
+  assert.equal(files.length, 2);
+  const copies = await Promise.all(files.map((name) => readFile(join(folder, name), "utf8")));
+  assert.equal(copies.filter((text) => text.includes("First entry") && !text.includes("Second entry")).length, 1);
+  assert.equal(copies.filter((text) => text.includes("Second entry") && !text.includes("First entry")).length, 1);
 });
 
 test("run history only goes to folders inside the repo", async (t) => {

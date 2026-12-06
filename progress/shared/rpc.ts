@@ -51,21 +51,31 @@ const answerTarget = z.object({
   questionId: z.string().min(1),
   // Tells the question from one an earlier run asked.
   askedAt: z.string().min(1),
+  binding: z.string().min(1),
 });
+
+// Reserve the displayed meaning before writing its reference to the clipboard.
+export const prepareAnswerCopy = defineRpc({
+  name: "progress.answer.prepare-copy",
+  input: answerTarget,
+  output: z.object({ result: z.enum(["ready", "closed", "stale"]) }),
+});
+
+const answerAction = answerTarget.extend({ expected: z.string().min(1).nullable() });
 
 // Answers an open question: the agent that asked gets it, now or when its turn ends.
 export const sendAnswer = defineRpc({
-  name: "progress.answer.send",
-  // `now` skips the wait for the agent's turn to end.
-  input: answerTarget.extend({ answer: answerSchema, now: z.boolean().optional() }),
+  name: "progress.answer.send.v2",
+  // A versioned endpoint won't silently lose these checks on an older daemon.
+  input: answerAction.extend({ answer: answerSchema, now: z.boolean().optional() }),
   output: z.object({ result: z.custom<SendResult>() }),
 });
 
 // Takes back an answer that hasn't gone out.
 export const cancelAnswer = defineRpc({
-  name: "progress.answer.cancel",
-  input: answerTarget,
-  output: z.object({}),
+  name: "progress.answer.cancel.v2",
+  input: answerAction,
+  output: z.object({ canceled: z.boolean() }),
 });
 
 // Retains the historical first-visit marker; current visibility belongs to each client.
@@ -160,28 +170,7 @@ export const setHistoryFolder = defineRpc({
   output: z.object({ savedTo: z.string().nullable() }),
 });
 
-// Opens a recorded local deliverable on the daemon host with its default app.
-export const openDeliverable = defineRpc({
-  name: "progress.deliverable.open",
-  input: z.object({
-    workspaceId: z.string().min(1),
-    workspaceDirectory: z.string().min(1),
-    // A deliverable ("D3") or a question attachment ("Q7.2").
-    ref: z.string().min(1),
-  }),
-  output: z.object({ opened: z.string() }),
-});
-
-export const canOpenOnHost = defineRpc({
-  name: "progress.host.can-open",
-  input: z.object({
-    workspaceId: z.string().min(1),
-    workspaceDirectory: z.string().min(1),
-  }),
-  output: z.object({ canOpen: z.boolean() }),
-});
-
-// An image, text or Markdown file's contents, for the preview dialog.
+// The authorized contents or metadata for an explicit attachment preview.
 export const previewDeliverable = defineRpc({
   name: "progress.deliverable.preview",
   input: z.object({

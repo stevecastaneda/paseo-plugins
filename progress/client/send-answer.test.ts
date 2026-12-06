@@ -35,6 +35,7 @@ test("the user hears what became of the answer", async () => {
     ["queued", true, "Queued your answer to Q2. It goes out when the agent's turn ends."],
     ["held", true, "error: Could not send your answer to Q2. Try again from the question."],
     ["gone", false, "error: The agent that asked Q2 is no longer here. Copy the answer instead."],
+    ["stale", false, "error: Q2 or its pending answer changed. Review it and try again."],
     ["closed", false, "error: Q2 is no longer open"],
   ]) {
     const s = sender(() => ({ result }));

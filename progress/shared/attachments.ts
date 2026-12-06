@@ -129,18 +129,6 @@ export function previewKind(path: string): PreviewKind | null {
   return DOCUMENT_KINDS[extension(path) ?? ""] ?? (textFormat(path) ? "text" : null);
 }
 
-const AUDIO_EXTENSIONS = new Set([".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus"]);
-
-// Whether a file opens in the host's default app, the way a double-click
-// would. Only kinds whose default app shows them and never runs them: a
-// script, an app or an installer would run. SVG and HTML stay out too, since a
-// browser opens them and their scripts run with the user's files at hand.
-export function opensOnHost(path: string): boolean {
-  const kind = previewKind(path);
-  if (kind === "html" || extension(path) === ".svg") return false;
-  return kind !== null || AUDIO_EXTENSIONS.has(extension(path) ?? "");
-}
-
 export function isFolder(attachment: Attachment): boolean {
   return attachment.kind === "folder" || /[\\/]$/.test(attachment.path ?? "");
 }
@@ -164,14 +152,12 @@ export function folderAttachments(folder: Attachment, entries: FolderEntry[]): A
   return entries.map((entry) => ({ ref: entryRef(folder.ref, entry.name), title: entry.name, path: `${base}${entry.name}${entry.folder ? "/" : ""}` }));
 }
 
-// Whether the preview dialog can show it. Only a browser draws SVG, plays video
-// and shows a PDF from memory: Paseo's desktop and web apps can, the phone apps
-// can't, so there they open on the host like any other file.
+// Only the browser preview supports SVG, video and PDF blobs. HTML is shown as
+// source on every platform and is never opened as a workspace page.
 export function canPreview(attachment: Attachment, where: { browser: boolean }): boolean {
   if (!attachment.path) return false;
   if (isFolder(attachment)) return true;
   const kind = previewKind(attachment.path);
-  if (kind === "html") return false;
   if (kind === "video" || kind === "pdf" || (kind === "image" && extension(attachment.path) === ".svg")) return where.browser;
   return kind !== null;
 }
@@ -202,19 +188,9 @@ export function attachmentIcon(attachment: Attachment): string {
   return kind ? PREVIEW_ICON[kind] : attachment.path.endsWith("/") ? "Folder" : "File";
 }
 
-// An HTML page opens in a Paseo tab, in Paseo's own preview, which runs the
-// page's scripts and blocks everything it would load from the web.
-export function isPage(attachment: Attachment): boolean {
-  return !isFolder(attachment) && previewKind(attachment.path ?? "") === "html";
-}
-
-// Android's viewer has no PDF support.
+// The standalone Paseo file panel is unavailable on Android.
 export function showsPdfs(platform: string): boolean {
   return platform !== "android";
-}
-
-export function opensInTab(attachment: Attachment, where: { platform: string }): boolean {
-  return showsPdfs(where.platform) && previewKind(attachment.path ?? "") === "pdf";
 }
 
 // The short name people recognize: a file or folder's own name, or a link's site.

@@ -132,7 +132,8 @@ function FolderPicker({
     setAt(parentOf(start));
     onClose();
   };
-  const newName = naming?.trim().replace(/\/+$/, "") ?? "";
+  // Send the name as shown, never a trimmed sibling or a path relative to this folder.
+  const newName = naming && naming.trim() && naming !== "." && naming !== ".." && !/[\\/]/.test(naming) ? naming : "";
 
   return (
     <Modal

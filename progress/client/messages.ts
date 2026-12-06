@@ -106,9 +106,7 @@ export interface ProgressMessages {
   gotIt: string;
   loadingPreview: string;
   truncatedText: string;
-  openRest: string;
   open: string;
-  openDefault: string;
   back: string;
   previousFile: string;
   nextFile: string;
@@ -122,7 +120,6 @@ export interface ProgressMessages {
   copyPromptLabel: string;
   copiedPrompt: string;
   savePrompt: string;
-  openInTab: (title: string) => string;
   localHistory: string;
   historyStopped: string;
   historyFailure: string;
@@ -189,11 +186,10 @@ export interface ProgressMessages {
   waitingCount: (count: number) => string;
   questionsWaiting: (count: number) => string;
   headlineDone: (done: number, total: number, label: string) => string;
-  copiedChoice: (id: string, letter: string) => string;
-  copiedQuestion: (id: string) => string;
+  copiedReply: (payload: string) => string;
   copyQuestion: (id: string) => string;
   questionChoices: (id: string) => string;
-  raisedBy: (name: string) => string;
+  answerChanged: (id: string) => string;
   copyChoiceForAgent: (id: string, letter: string) => string;
   sendChoiceToAgent: (id: string, letter: string) => string;
   sentAnswer: (id: string) => string;

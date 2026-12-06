@@ -1,7 +1,6 @@
 import type { PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { Icon, Modal } from "@getpaseo/plugin/client/ui";
 import React, { useEffect, useRef, useState } from "react";
-import { isPage } from "../shared/attachments";
 import type { Dashboard, Liveness, Question } from "../shared/dashboard";
 import { type Attachment, attachmentIcon, useAttachmentOpener } from "./attachments";
 import { NarrowProvider } from "./narrow";
@@ -65,8 +64,8 @@ export function StackedDialog({
   });
   const openAttachment = (attachment: Attachment, from: Attachment[]) => {
     group.current = from;
-    // A link or a page opens outside the dialog; close first so it isn't left behind it.
-    if (attachment.url || isPage(attachment)) onClose();
+    // Local attachments stay in the dialog and are previewed by reference.
+    if (attachment.url) onClose();
     void opener.open(attachment);
   };
   // Opens the agent's chat in its workspace, with the dialog out of the way.
@@ -76,7 +75,7 @@ export function StackedDialog({
         context.navigation!.openAgent({ agentId });
       }
     : undefined;
-  const copy = useCopy();
+  const copy = useCopy(context);
   const top = steps.at(-1);
   const back = steps.length > 1 ? () => setSteps((current) => current.slice(0, -1)) : undefined;
 
@@ -124,10 +123,6 @@ export function StackedDialog({
                 attachment={preview.attachment}
                 workspaceId={context.workspaceId}
                 workspaceDirectory={context.workspaceDirectory}
-                onOpenOnHost={() => {
-                  onClose();
-                  void opener.openOnHost(preview.attachment);
-                }}
                 onCopyPath={() => void opener.copyPath(preview.attachment)}
                 onBack={back}
                 gallery={{
@@ -170,9 +165,8 @@ export function StackedDialog({
                     now={now}
                     root={context.workspaceDirectory}
                     workspaceId={context.workspaceId}
-                    onCopy={(letter) => {
-                      void copy(question, letter);
-                      onClose();
+                    onCopy={async (answer) => {
+                      if (await copy(question, answer)) onClose();
                     }}
                     onSent={onClose}
                     onOpenAttachment={openAttachment}

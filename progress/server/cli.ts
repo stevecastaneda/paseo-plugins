@@ -447,10 +447,12 @@ const commands: Record<string, Command> = {
   },
   "question update": {
     usage: `question update <id> [--recommend <letter or word>] [--background <text>] [--question <text>] [--file <path or http(s) URL>[=<label>] ...]`,
-    summary: "Add detail to a question: change your recommendation while it's open, replace its background or wording, or add files. Its reference stays.",
+    summary: "Change a question's recommendation, background, wording or files before a reply is submitted, copied or recorded. After that, ask a new question.",
     options: { recommend: { type: "string" }, background: { type: "string" }, question: { type: "string" }, file: { type: "string", multiple: true } },
     run({ positionals, values, state, cwd, root, mode }) {
       const question = existingQuestion(state, positionals[0]);
+      if (question.sealed || (question.answer && values.recommend === undefined))
+        throw new UsageError(`${question.id} is closed to edits. Ask a new question for different wording.`);
       const files = listOption(values.file).map((raw) => parseFile(raw, cwd, root));
       let recommend: string | undefined;
       if (values.recommend !== undefined) {
@@ -488,7 +490,7 @@ const commands: Record<string, Command> = {
   },
   "deliverable add": {
     usage: `deliverable add "<title>" <path or http(s) URL> [--ticket <id>] [--kind ${DELIVERABLE_KINDS.join("|")}]`,
-    summary: `Add something the user can review. Paths are relative to where you run the command. Prints its id (D1, D2, ...). An HTML deliverable opens in Paseo's sandboxed preview, which blocks everything from the web, so put its CSS in the page and embed images as data URIs. In the preview, storage APIs and navigator.clipboard throw an error. The alert, confirm, prompt and window.open calls and form submits do nothing. One syntax error stops a whole script.`,
+    summary: `Add something the user can review. Paths are relative to where you run the command. Prints its id (D1, D2, ...). Choose files intended for review inside the Git worktree, outside ignored folders. Progress previews them only when selected. HTML is shown as source; use an image for a rendered snapshot.`,
     options: { ticket: { type: "string" }, kind: { type: "string" } },
     run({ positionals, values, state, cwd, root }) {
       const title = required(positionals[0], "deliverable title");

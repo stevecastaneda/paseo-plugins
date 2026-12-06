@@ -121,13 +121,7 @@ export function TicketStoryView({
             label: m.writeUp,
             icon: "FileText",
             content: (
-              <WriteUp
-                colors={colors}
-                source={source}
-                workspaceId={context.workspaceId}
-                workspaceDirectory={context.workspaceDirectory}
-                onOpen={onOpenAttachment}
-              />
+              <WriteUp colors={colors} source={source} onOpen={onOpenAttachment} />
             ),
           },
         ]
@@ -218,7 +212,6 @@ export function TicketStoryView({
               <AttachmentList
                 colors={colors}
                 attachments={story.deliverables.map(deliverableAttachment)}
-                root={context.workspaceDirectory}
                 onOpen={onOpenAttachment}
               />
             ),

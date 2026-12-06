@@ -1,12 +1,14 @@
 import { type PluginWorkspacePanelProps, useRpc } from "@getpaseo/plugin/client";
-import { copyText, Icon, Markdown, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Image, type LayoutChangeEvent, Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { ATTACHMENT_ROW, type Attachment, AttachmentList, isHostOpenable, isPreviewable } from "./attachments";
+import { ATTACHMENT_ROW, type Attachment, AttachmentList, isPreviewable } from "./attachments";
 import { errorText } from "./errors";
 import { folderAttachments, isFolder, isPieced, PDF_MIME_TYPE, previewKind } from "../shared/attachments";
-import { canOpenOnHost, previewDeliverable, readDeliverablePiece } from "../shared/rpc";
+import { previewDeliverable, readDeliverablePiece } from "../shared/rpc";
+import { parseBlocks } from "../shared/blocks";
+import { BlockView } from "./blocks";
 import { PressScale } from "./motion";
 import { imageOutline, raised } from "./surfaces";
 import { FileChangedError, loadPieces } from "./pieces";
@@ -32,7 +34,6 @@ type PreviewProps = {
   attachment: Attachment;
   workspaceId: string;
   workspaceDirectory: string;
-  onOpenOnHost(): void;
   onCopyPath(): void;
   onBack?(): void;
   gallery?: Gallery;
@@ -46,7 +47,6 @@ export function PreviewContent({
   attachment,
   workspaceId,
   workspaceDirectory,
-  onOpenOnHost,
   onCopyPath,
   onBack,
   gallery,
@@ -66,14 +66,7 @@ export function PreviewContent({
   const { messages: m } = useProgressLanguage();
   const fetchPreview = useRpc(previewDeliverable);
   const readPiece = useRpc(readDeliverablePiece);
-  const checkHost = useRpc(canOpenOnHost);
   const queryClient = useQueryClient();
-  const canOpen =
-    useQuery({
-      queryKey: ["progress", "can-open", workspaceId],
-      queryFn: () => checkHost({ workspaceId, workspaceDirectory }),
-      staleTime: Infinity,
-    }).data?.canOpen === true && isHostOpenable(attachment);
   const loadingKey = (target: Attachment) => ["progress", "preview-loading", workspaceId, target.ref, target.path];
   const previewQuery = (target: Attachment) => ({
     queryKey: ["progress", "preview", workspaceId, target.ref, target.path],
@@ -96,6 +89,8 @@ export function PreviewContent({
     },
     staleTime: isPieced(previewKind(target.path ?? "")) ? Infinity : 30_000,
     gcTime: 30_000,
+    refetchOnWindowFocus: false as const,
+    refetchOnReconnect: false as const,
     // A file that's missing, too large or outside the worktree fails the same way
     // every time, so the reason shows at once instead of after seconds of retries.
     retry: false,
@@ -105,18 +100,9 @@ export function PreviewContent({
   const preview = useQuery({ ...previewQuery(attachment), placeholderData: (previous) => previous });
   const stepping = preview.isPlaceholderData;
   const loading = useQuery({ queryKey: loadingKey(attachment), queryFn: () => 0, enabled: false }).data;
-  // Load the next file in the direction of travel ahead of time, so stepping is
-  // instant without holding both neighbors in memory.
+  // Only the selected file is fetched; stepping selects a different reference.
   const items = gallery?.items ?? [];
   const index = items.findIndex((item) => item.ref === attachment.ref);
-  const lastIndex = useRef(index);
-  useEffect(() => {
-    if (index < 0 || items.length < 2) return;
-    const step = (lastIndex.current - index + items.length) % items.length === 1 ? -1 : 1;
-    lastIndex.current = index;
-    const next = items[(index + step + items.length) % items.length];
-    if (!isPieced(previewKind(next.path ?? ""))) void queryClient.prefetchQuery(previewQuery(next));
-  }, [attachment.ref, items.length]);
   // Previous and Next, wrapping at the ends. Left and right arrows do the same.
   const step = (offset: number) => gallery?.onSelect(items[(index + offset + items.length) % items.length]);
   const inGallery = index >= 0;
@@ -197,7 +183,6 @@ export function PreviewContent({
   const truncatedNote = (paddingTop: number) => (
     <Text style={{ color: colors.foregroundMuted, fontSize: 11, lineHeight: 16, paddingTop }}>
       {m.truncatedText}
-      {canOpen ? m.openRest : ""}
     </Text>
   );
   const content = (
@@ -222,13 +207,13 @@ export function PreviewContent({
           {preview.data.truncated ? truncatedNote(8) : null}
         </View>
       ) : null}
-      {/* Straight on the dialog: Paseo's code blocks and tables bring their own fills. */}
+      {/* Render formatting as inert text; destinations never reach host Markdown. */}
       {preview.data?.kind === "markdown" ? (
         certainlyLong && !ownScroll ? (
           loadingState
         ) : (
           <View onLayout={measure} style={{ gap: 12, opacity: stepping ? 0.6 : 1 }}>
-            <Markdown>{preview.data.markdown}</Markdown>
+            {parseBlocks(preview.data.markdown).map((block, index) => <BlockView key={index} colors={colors} block={block} first={index === 0} />)}
             {preview.data.truncated ? truncatedNote(0) : null}
           </View>
         )
@@ -240,7 +225,6 @@ export function PreviewContent({
           entries={folderAttachments(attachment, preview.data.entries)}
           truncated={preview.data.truncated}
           dimmed={stepping}
-          root={workspaceDirectory}
           onOpen={onOpenEntry}
         />
       ) : null}
@@ -273,7 +257,7 @@ export function PreviewContent({
         <CopyIconButton colors={colors} label={m.copyItemPath(attachment.title)} onPress={onCopyPath} />
       </View>
     );
-  // Back on the left, Previous and Next in the middle, Open on the right.
+  // Back on the left, Previous and Next in the middle, Full screen on the right.
   const actions = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
       <View style={{ flex: 1, alignItems: "flex-start" }}>{onBack ? <BackButton colors={colors} onPress={onBack} /> : null}</View>
@@ -290,9 +274,6 @@ export function PreviewContent({
             outerStyle={quiet ? { outlineWidth: 0 } : undefined}
             onBlur={() => setQuiet(false)}
           />
-        ) : null}
-        {canOpen && preview.data?.kind !== "outside" ? (
-          <DialogButton colors={colors} icon="ExternalLink" label={m.open} accessibilityLabel={m.openDefault} onPress={onOpenOnHost} />
         ) : null}
       </View>
     </View>
@@ -312,7 +293,7 @@ export function PreviewContent({
       />
     ) : null;
   // Paseo's focus trap counts the controls under the layer, so Shift+Tab would
-  // reach a hidden Open. Inert takes them out until full screen ends.
+  // reach hidden preview controls. Inert takes them out until full screen ends.
   const body = useRef<View>(null);
   useEffect(() => {
     if (!layerShown) return;
@@ -526,7 +507,6 @@ function FolderList({
   entries,
   truncated,
   dimmed,
-  root,
   onOpen,
 }: {
   colors: Colors;
@@ -534,7 +514,6 @@ function FolderList({
   entries: Attachment[];
   truncated: boolean;
   dimmed: boolean;
-  root: string;
   onOpen(attachment: Attachment, group: Attachment[]): void;
 }) {
   const { messages: m } = useProgressLanguage();
@@ -542,7 +521,7 @@ function FolderList({
   if (!entries.length) return <Text style={caption}>{m.emptyFolder(folder.title)}</Text>;
   return (
     <View style={{ gap: 8, opacity: dimmed ? 0.6 : 1 }}>
-      <AttachmentList colors={colors} attachments={entries} root={root} onOpen={onOpen} />
+      <AttachmentList colors={colors} attachments={entries} onOpen={onOpen} />
       {truncated ? <Text style={caption}>{m.firstEntries(entries.length)}</Text> : null}
     </View>
   );

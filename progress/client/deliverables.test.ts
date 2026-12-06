@@ -5,81 +5,57 @@ import * as React from "react";
 import { clientHarness } from "../../test-support/client-harness.mjs";
 
 const directory = fileURLToPath(new URL("..", import.meta.url));
-
 type Element = { type: unknown; props: Record<string, any> };
-
-const Markdown = () => null;
-const deliverable = (id: string, path: string) => ({ id, title: id, path, kind: "file", addedAt: "2026-10-30T00:00:00Z" });
-
-function linkTargets(platform: string, deliverables = [deliverable("D1", "docs/My spec (v2).pdf"), deliverable("D2", "docs/notes.md")]): string[] {
-  let messages: unknown;
-  const h = clientHarness(directory, {
-    react: { ...React, useState: (initial: unknown) => [initial, () => {}], useContext: () => ({ locale: "en", messages }) },
-    "react-native": { Platform: { OS: platform }, View: "View", Text: "Text" },
-    "@getpaseo/plugin/client": { useRpc: () => async () => ({}) },
-    "@getpaseo/plugin/client/ui": { Icon: () => null, Markdown, useToast: () => ({}), copyText: async () => {} },
-  });
-  messages = h.load("client/i18n.ts").messagesFor("en");
-  const { DeliverablesList } = h.load("client/deliverables.tsx");
-  const drawn = DeliverablesList({
-    colors: {},
-    now: Date.parse("2026-10-30T01:00:00Z"),
-    workspaceId: "w",
-    workspaceDirectory: "/repo",
-    deliverables,
-  });
-  const links: string[] = [];
-  const walk = (node: unknown) => {
-    if (Array.isArray(node)) return node.forEach(walk);
-    if (!node || typeof node !== "object") return;
+function collect(node: unknown, found: Element[] = []): Element[] {
+  if (Array.isArray(node)) node.forEach((child) => collect(child, found));
+  else if (node && typeof node === "object") {
     const element = node as Element;
-    if (element.type === Markdown) links.push(element.props.children.replace(/^\[[^\]]*\]\((.*)\)$/, "$1"));
-    if (typeof element.type === "function" && ("target" in element.props || "link" in element.props))
-      walk((element.type as (props: unknown) => unknown)(element.props));
-    walk(element.props?.children);
-  };
-  walk(drawn);
-  return links;
+    found.push(element);
+    collect(element.props?.children, found);
+  }
+  return found;
 }
 
-test("a PDF deliverable's tab button opens its full path, on iPhone, iPad and desktop", () => {
-  assert.deepEqual(linkTargets("ios"), ["/repo/docs/My%20spec%20%28v2%29.pdf"]);
-  assert.deepEqual(linkTargets("web"), ["/repo/docs/My%20spec%20%28v2%29.pdf"]);
-});
-
-test("Android draws no tab button", () => {
-  assert.deepEqual(linkTargets("android"), []);
-});
-
-test("an HTML deliverable's row links to its full path, so pressing it opens Paseo's preview in a tab on desktop and phones", () => {
+test("deliverable rows never create host file links; explicit local selections use the preview dialog", async () => {
   for (const platform of ["web", "ios", "android"]) {
-    assert.deepEqual(linkTargets(platform, [deliverable("D1", "report/My report.html")]), ["/repo/report/My%20report.html"], platform);
+    for (const path of ["report/index.html", "docs/My spec (v2).pdf", "docs/notes.md"]) {
+      let messages: unknown;
+      let slot = 0;
+      const state: unknown[] = [];
+      const requests: unknown[] = [];
+      const errors: unknown[] = [];
+      const h = clientHarness(directory, {
+        react: { ...React, useState(initial: unknown) {
+          const index = slot++;
+          if (!(index in state)) state[index] = initial;
+          return [state[index], (next: unknown) => { state[index] = next; }];
+        }, useContext: () => ({ locale: "en", messages }) },
+        "react-native": { Platform: { OS: platform }, View: "View", Text: "Text" },
+        "@getpaseo/plugin/client": { useRpc: () => async (input: unknown) => requests.push(input), openExternalUrl: () => assert.fail("local files must not open externally") },
+        "@getpaseo/plugin/client/ui": { Icon: () => null, Markdown: "Markdown", useToast: () => ({ error: (error: unknown) => errors.push(error) }), copyText: async () => assert.fail("selection is not Copy") },
+      });
+      messages = h.load("client/i18n.ts").messagesFor("en");
+      const { DeliverablesList } = h.load("client/deliverables.tsx");
+      const { StackedDialog } = h.load("client/dialog-stack.tsx");
+      const { PressableRow } = h.load("client/row.tsx");
+      const render = () => {
+        slot = 0;
+        return collect(DeliverablesList({ colors: {}, now: 0, workspaceId: "w", workspaceDirectory: "/repo", deliverables: [{ id: "D1", title: "Report", path, kind: "file", addedAt: "2026-10-30T00:00:00Z" }] }));
+      };
+      const initial = render();
+      assert.equal(initial.find((e) => e.type === StackedDialog)!.props.root, null);
+      assert.deepEqual(requests, []);
+      assert.ok(initial.every((e) => e.type !== "Markdown" && !e.props?.href && !e.props?.target && !e.props?.link));
+      await initial.find((e) => e.type === PressableRow)!.props.onPress();
+      const root = render().find((e) => e.type === StackedDialog)!.props.root;
+      if (path.endsWith(".pdf") && platform !== "web") {
+        assert.equal(root, null, "unsupported PDF platforms do not fall back to a pathname tab");
+        assert.equal(errors.length, 1);
+      } else {
+        assert.equal(root.kind, "preview");
+        assert.equal(root.attachment.ref, "D1");
+      }
+      assert.deepEqual(requests, [], "the selected dialog alone owns the preview RPC");
+    }
   }
-});
-
-test("in a browser a page row's press clicks its hidden link once, and the click it sends back to the row is no second press", () => {
-  const h = clientHarness(directory, {
-    "react-native": { Platform: { OS: "web" }, View: "View", Text: "Text" },
-    "@getpaseo/plugin/client": { useRpc: () => async () => ({}) },
-    "@getpaseo/plugin/client/ui": { Icon: () => null, Markdown, useToast: () => ({}), copyText: async () => {} },
-  });
-  const { followPageLink } = h.load("client/attachments.tsx");
-  let clicks = 0;
-  const echoes: boolean[] = [];
-  const link = {
-    current: {
-      querySelector: (selector: string) =>
-        selector === "a"
-          ? {
-              click() {
-                clicks++;
-                echoes.push(followPageLink(link));
-              },
-            }
-          : null,
-    },
-  };
-  assert.equal(followPageLink(link), true);
-  assert.equal(clicks, 1);
-  assert.deepEqual(echoes, [false]);
 });

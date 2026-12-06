@@ -37,8 +37,9 @@ function text(node: unknown): string {
 
 function AnimatedValue() {}
 
-function questionHarness(platform = "web", agent: { workspaceId: string } | null = null, locale = "en") {
+function questionHarness(platform = "web", agent: { workspaceId: string } | null = null, locale = "en", result = "sent") {
   let messages: unknown;
+  const requests: unknown[] = [];
   const h = clientHarness(directory, {
     react: {
       ...React,
@@ -47,9 +48,9 @@ function questionHarness(platform = "web", agent: { workspaceId: string } | null
       useRef: (initial: unknown) => ({ current: initial }),
       useEffect() {},
     },
-    "@tanstack/react-query": { useQueryClient: () => ({}) },
+    "@tanstack/react-query": { useQueryClient: () => ({ invalidateQueries() {} }) },
     "@getpaseo/plugin/client": {
-      useRpc: () => async () => ({}),
+      useRpc: () => async (input: unknown) => { requests.push(input); return { result }; },
       useAgent: (_id: string, select: (snapshot: unknown) => unknown) => (agent ? select(agent) : null),
     },
     "react-native": {
@@ -61,11 +62,11 @@ function questionHarness(platform = "web", agent: { workspaceId: string } | null
       Easing: { out: (f: unknown) => f, quad: () => 0, cubic: () => 0, bezier: () => () => 0 },
       Animated: { Value: AnimatedValue, timing: () => ({ start() {} }), loop: () => ({ start() {} }), View: "View" },
     },
-    "@getpaseo/plugin/client/ui": { Icon: () => null, Markdown: "Markdown", useToast: () => ({}), copyText: async () => {} },
+    "@getpaseo/plugin/client/ui": { Icon: () => null, Markdown: "Markdown", useToast: () => ({ show() {}, error() {} }), copyText: async () => {} },
   });
   messages = h.load("client/i18n.ts").messagesFor(locale);
   const colors = new Proxy({}, { get: () => "#112233" }); // every theme color, one hex
-  return { h, colors };
+  return { h, colors, requests };
 }
 
 function renderQuestion(question: Record<string, unknown>, platform = "web", agent: { workspaceId: string } | null = null) {
@@ -97,20 +98,19 @@ const question = {
   askedAt: "2026-11-06T11:00:00Z",
 };
 
-test("a question's text and background are drawn with Paseo's Markdown, so a URL in either is a link", () => {
+test("question text and background are selectable inert text, not host Markdown", () => {
   const tree = renderQuestion(question);
-  const drawn = collect(tree, "Markdown").map((element) => text(element));
-  assert.ok(drawn.includes(`Open ${URL_TEXT} to continue`), `the question text is not drawn with Markdown: ${JSON.stringify(drawn)}`);
-  assert.ok(drawn.includes(`Why: sign in at ${URL_TEXT}/background first`), `the background is not drawn with Markdown: ${JSON.stringify(drawn)}`);
-  const plain = collect(tree, "Text")
-    .filter((element) => !element.props.selectable)
-    .map((element) => text(element));
-  assert.ok(!plain.some((value) => value.includes(URL_TEXT + " to continue")), "the question text is also in plain, unselectable Text");
+  assert.deepEqual(collect(tree, "Markdown"), []);
+  const drawn = collect(tree, "Text").filter((element) => element.props.selectable).map((element) => text(element));
+  assert.ok(drawn.includes(`Open ${URL_TEXT} to continue`));
+  assert.ok(drawn.includes(`Why: sign in at ${URL_TEXT}/background first`));
 });
 
-test("a question without a background draws no empty Markdown", () => {
-  const drawn = collect(renderQuestion({ ...question, background: undefined }), "Markdown").map((element) => text(element));
-  assert.deepEqual(drawn, [`Open ${URL_TEXT} to continue`]);
+test("a question without background still has only inert text", () => {
+  const tree = renderQuestion({ ...question, background: undefined });
+  assert.deepEqual(collect(tree, "Markdown"), []);
+  assert.ok(text(tree).includes(`Open ${URL_TEXT} to continue`));
+  assert.ok(!text(tree).includes("Why: sign in"));
 });
 
 test("the text on the question card can be selected: the options' labels and consequences too", () => {
@@ -122,13 +122,25 @@ test("the text on the question card can be selected: the options' labels and con
   }
 });
 
-test("an HTML file on a question links to its full path, so pressing it opens Paseo's preview in a tab on desktop and phones", () => {
+test("opening a question reads no attachment bytes and its local rows dispatch only explicit selections", () => {
   for (const platform of ["web", "ios", "android"]) {
-    const tree = renderQuestion({ ...question, files: [{ path: "report/index.html" }, { path: "notes.md" }] }, platform);
-    const targets = collect(tree, "Markdown")
-      .map((element) => /^\[[^\]]*\]\((\/repo\/[^)]*)\)$/.exec(String(element.props.children))?.[1])
-      .filter(Boolean);
-    assert.deepEqual(targets, ["/repo/report/index.html"], platform);
+    const { h, colors, requests } = questionHarness(platform);
+    const { QuestionView, QuestionDetail } = h.load("client/questions.tsx");
+    const { AttachmentList } = h.load("client/attachments.tsx");
+    const { PressableRow } = h.load("client/row.tsx");
+    const selected: string[] = [];
+    const tree = QuestionView({ colors, question: { ...question, files: [{ path: "report/index.html" }, { path: "notes.pdf" }] }, now: 0,
+      root: "/repo", workspaceId: "w", onCopy() {}, onSent() {}, onOpenAttachment: (attachment: { ref: string }) => selected.push(attachment.ref) });
+    const list = collect(QuestionDetail(collect(tree, QuestionDetail)[0].props), AttachmentList)[0];
+    const rows = collect(AttachmentList(list.props), PressableRow);
+    assert.deepEqual(selected, []);
+    assert.deepEqual(requests, []);
+    assert.deepEqual(collect(expand(tree), "Markdown"), [], "no hidden path-based links");
+    rows[0].props.onPress();
+    assert.deepEqual(selected, ["Q1.1"]);
+    rows[1].props.onPress();
+    assert.deepEqual(selected, ["Q1.1", "Q1.2"]);
+    assert.deepEqual(requests, []);
   }
 });
 
@@ -152,13 +164,38 @@ test("a choice can be sent to the agent in this workspace that asked, and still 
   assert.deepEqual(buttons(renderQuestion({ ...question, agentId: "a1" }, "web", { workspaceId: "w" })), [SEND, COPY]);
 });
 
+test("a choice only closes or advances after the server accepts that displayed question", async () => {
+  for (const result of ["sent", "queued", "held", "stale", "closed"]) {
+    const { h, colors, requests } = questionHarness("web", { workspaceId: "w" }, "en", result);
+    let closed = 0;
+    const tree = expand(h.load("client/questions.tsx").QuestionView({ colors,
+      question: { ...question, agentId: "a1", binding: "spacing-1" }, now: 0, root: "/repo", workspaceId: "w",
+      onCopy() {}, onSent: () => closed++, onOpenAttachment() {} }));
+    collect(tree, "Pressable").find(element => element.props.accessibilityLabel === SEND)!.props.onPress();
+    assert.equal(closed, 0, "not before the result arrives");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(closed, ["sent", "queued", "held"].includes(result) ? 1 : 0, result);
+    assert.deepEqual(JSON.parse(JSON.stringify(requests[0])), { workspaceId: "w", workspaceDirectory: "/repo",
+      questionId: "Q1", askedAt: question.askedAt, binding: "spacing-1", expected: null, answer: { choice: "A" }, now: false });
+  }
+});
+
 test("without an agent to send to, a choice has only Copy", () => {
   assert.deepEqual(buttons(renderQuestion(question, "web", { workspaceId: "w" })), [COPY], "asked outside Paseo");
   assert.deepEqual(buttons(renderQuestion({ ...question, agentId: "a1" })), [COPY], "an agent Paseo doesn't know");
   assert.deepEqual(buttons(renderQuestion({ ...question, agentId: "a1" }, "web", { workspaceId: "elsewhere" })), [COPY], "an agent in another workspace");
-  assert.deepEqual(buttons(renderQuestion({ ...question, id: "Q1 now push", agentId: "a1" }, "web", { workspaceId: "w" })), [
-    "Copy Q1 now push A for your agent",
-  ]);
+  assert.deepEqual(buttons(renderQuestion({ ...question, id: "Spacing", agentId: "a1" }, "web", { workspaceId: "w" })), []);
+});
+
+test("a question's supplied display name is not a byline", () => {
+  for (const locale of ["en", "es", "ko", "zh-CN"]) {
+    const { h, colors } = questionHarness("web", null, locale);
+    const detail = text(expand(h.load("client/questions.tsx").QuestionView({ colors, question: { ...question, raisedBy: "Design desk" }, now: Date.now(), root: "/repo", workspaceId: "w", onCopy() {}, onSent() {}, onOpenAttachment() {} })));
+    assert.ok(!detail.includes("Design desk"), locale);
+    const m = h.load("client/i18n.ts").messagesFor(locale);
+    assert.ok(m.copiedReply("Q1 A").includes("Q1 A"));
+    assert.ok(m.answerChanged("Q1").includes("Q1"));
+  }
 });
 
 const choiceState = (given: string) =>
