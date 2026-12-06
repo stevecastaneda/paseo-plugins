@@ -192,7 +192,7 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 ### 1.21.0
 
 - [Fixed] **The Progress pill comes back.** On desktop and in browsers, an unfinished run's entry returns when you close or hide the panel, or switch to another Explorer tab. Questions and stuck items still take priority, and native phones keep their one-tap entry.
-- [Changed] **Needs Paseo 0.19 or later.** The pill follows the panel's visibility on each client instead of treating an earlier visit as permanent dismissal.
+- [Improved] **Each client follows its own panel.** Needs Paseo 0.19 or later. The pill follows the panel's visibility on each client instead of treating an earlier visit as permanent dismissal.
 
 ### 1.20.1
 
