@@ -14,6 +14,7 @@ import { imageOutline, raised } from "./surfaces";
 import { FileChangedError, loadPieces } from "./pieces";
 import { PdfFrame } from "./pdf";
 import { videoRatio, VideoPlayer } from "./video";
+import { focusWithoutScroll, listenToArrowKeys, makeInert } from "./web";
 import { useProgressLanguage } from "./language";
 
 type Colors = PluginWorkspacePanelProps["theme"]["colors"];
@@ -297,9 +298,7 @@ export function PreviewContent({
   const body = useRef<View>(null);
   useEffect(() => {
     if (!layerShown) return;
-    const element = body.current as unknown as { setAttribute?(name: string, value: string): void; removeAttribute?(name: string): void } | null;
-    element?.setAttribute?.("inert", "");
-    return () => element?.removeAttribute?.("inert");
+    return makeInert(body.current);
   }, [layerShown]);
   return (
     <>
@@ -457,7 +456,7 @@ function FullScreenImage({
 // up scrolls the sheet's frame, so the sheet sits at the top of the screen with
 // its content laid out for where it stopped.
 function focus(ref: React.RefObject<unknown>) {
-  (ref.current as { focus?(options: { preventScroll: boolean }): void } | null)?.focus?.({ preventScroll: true });
+  focusWithoutScroll(ref.current);
 }
 
 // Paseo draws dialogs as bottom sheets below this window width.
@@ -686,29 +685,6 @@ function useArrowKeys(onStep: ((offset: number) => void) | null) {
   const listening = Platform.OS === "web" && onStep !== null;
   useEffect(() => {
     if (!listening) return;
-    const window = globalThis as unknown as {
-      addEventListener(type: "keydown", listener: (event: KeyEvent) => void): void;
-      removeEventListener(type: "keydown", listener: (event: KeyEvent) => void): void;
-    };
-    const onKeyDown = (event: KeyEvent) => {
-      const offset = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
-      if (!offset || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (/^(VIDEO|INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? "") || event.target?.isContentEditable) return;
-      event.preventDefault();
-      latest.current?.(offset);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return listenToArrowKeys((offset) => latest.current?.(offset));
   }, [listening]);
 }
-
-type KeyEvent = {
-  key: string;
-  altKey: boolean;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  shiftKey: boolean;
-  defaultPrevented: boolean;
-  target: { tagName?: string; isContentEditable?: boolean } | null;
-  preventDefault(): void;
-};

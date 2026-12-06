@@ -2,6 +2,7 @@
 export function clientHarness(
   pluginDirectory: string,
   modules?: Record<string, unknown>,
+  globals?: Record<string, unknown>,
 ): {
   client: any;
   load(path: string): any;

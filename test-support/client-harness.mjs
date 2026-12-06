@@ -95,7 +95,7 @@ const englishIntl = {
   ),
 };
 
-export function clientHarness(pluginDirectory, modules = {}) {
+export function clientHarness(pluginDirectory, modules = {}, globals = {}) {
   rejectAccessibilityState(pluginDirectory);
   const require = createRequire(resolve(pluginDirectory, "package.json"));
   const ts = require("typescript");
@@ -159,6 +159,7 @@ export function clientHarness(pluginDirectory, modules = {}) {
       setInterval: (callback, delay) => timer(callback, delay, true),
       clearTimeout: (id) => timers.delete(id),
       clearInterval: (id) => timers.delete(id),
+      ...globals,
     })(localRequire, module, module.exports);
     return module.exports;
   }

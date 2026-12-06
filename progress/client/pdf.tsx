@@ -8,7 +8,7 @@ import { type FileBlob, useObjectUrl } from "./pieces";
 
 type Colors = PluginFilePanelProps["theme"]["colors"];
 
-export function PdfFrame({ blob, style }: { blob: FileBlob; style: ViewStyle }) {
+export function PdfFrame({ blob, style }: { blob: FileBlob | null; style: ViewStyle }) {
   const url = useObjectUrl(blob);
   return <View style={[style, { overflow: "hidden" }]}>{url ? <DocumentFrame url={url} /> : null}</View>;
 }

@@ -13,6 +13,7 @@ import { QuestionDetail, QuestionState, useCopy } from "./questions";
 import { errorText } from "./errors";
 import { raised, withAlpha } from "./surfaces";
 import { useProgressLanguage } from "./language";
+import { activeElementLabel } from "./web";
 
 type Colors = PluginButtonContentProps["theme"]["colors"];
 type Question = Dashboard["questions"]["open"][number];
@@ -113,8 +114,6 @@ export function AttentionPopover(props: PluginButtonContentProps & { openPanel()
   );
 }
 
-const page = globalThis as unknown as { document?: { activeElement: { getAttribute(name: string): string | null } | null } };
-
 // Paseo gives focus back to the pill when the popover closes, and its focus ring is cut off
 // there. On desktop the message box takes it instead, ready to type. Only when the pill got it:
 // focusing a composer that is off screen would switch tabs.
@@ -126,7 +125,7 @@ function useFocusComposerOnClose(agentId: string | null, pillTitle: string | nul
     () => () => {
       const closed = latest.current;
       if (!closed.composer || !closed.pillTitle) return;
-      if (page.document?.activeElement?.getAttribute("aria-label") !== closed.pillTitle) return;
+      if (activeElementLabel() !== closed.pillTitle) return;
       void closed.composer.focus().catch(() => undefined);
     },
     [],

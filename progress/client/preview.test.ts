@@ -363,9 +363,8 @@ test("a selected PDF builds its blob only from workspace-scoped reference RPCs",
       return "offset" in input ? { bytes: content.length, data: content.subarray(input.offset, input.offset + 8).toString("base64") } : { kind: "pdf", bytes: content.length };
     } },
     "@getpaseo/plugin/client/ui": { Icon: () => null },
-  });
+  }, { atob, Blob });
   messages = h.load("client/i18n.ts").messagesFor("en");
-  Object.assign(h.load("client/pieces.ts").browser, { atob, Blob });
   const { previewDeliverable, readDeliverablePiece } = h.load("shared/rpc.ts");
   h.load("client/preview.tsx").PreviewContent({ colors: { surface0: "#000000", surface1: "#000000" }, attachment: { ref: "Q2.1", title: "Spec", path: "docs/spec.pdf" },
     workspaceId: "w", workspaceDirectory: "/w", fullScreen: false, leftFullScreen: false, ownScroll: false,
