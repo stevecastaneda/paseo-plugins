@@ -94,6 +94,8 @@ export interface ProgressMessages {
   copyPathFailure: string;
   openFailure: string;
   openRefused: string;
+  // Open from another computer: the file is downloaded there instead.
+  downloading: string;
   linkFailure: string;
   showLess: string;
   readMore: string;
@@ -105,8 +107,11 @@ export interface ProgressMessages {
   loadingPreview: string;
   truncatedText: string;
   openRest: string;
+  downloadRest: string;
   open: string;
+  download: string;
   openDefault: string;
+  downloadLabel: string;
   back: string;
   previousFile: string;
   nextFile: string;
@@ -223,6 +228,7 @@ export interface ProgressMessages {
   stageLabel: (stage: string) => string;
   soFar: (duration: string) => string;
   opened: (title: string) => string;
+  downloaded: (title: string) => string;
   copyItemPath: (title: string) => string;
   readError: (error: string) => string;
   showOlder: (count: number) => string;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import * as ReactQuery from "@tanstack/react-query";
 import * as React from "react";
 import { clientHarness } from "../../test-support/client-harness.mjs";
 
@@ -17,6 +18,8 @@ function linkTargets(platform: string, deliverables = [deliverable("D1", "docs/M
     react: { ...React, useState: (initial: unknown) => [initial, () => {}], useContext: () => ({ locale: "en", messages }) },
     "react-native": { Platform: { OS: platform }, View: "View", Text: "Text" },
     "@getpaseo/plugin/client": { useRpc: () => async () => ({}) },
+    // Open asks the query client where the host is; these tests never press it.
+    "@tanstack/react-query": { ...ReactQuery, useQueryClient: () => ({}) },
     "@getpaseo/plugin/client/ui": { Icon: () => null, Markdown, useToast: () => ({}), copyText: async () => {} },
   });
   messages = h.load("client/i18n.ts").messagesFor("en");
@@ -61,6 +64,8 @@ test("in a browser a page row's press clicks its hidden link once, and the click
   const h = clientHarness(directory, {
     "react-native": { Platform: { OS: "web" }, View: "View", Text: "Text" },
     "@getpaseo/plugin/client": { useRpc: () => async () => ({}) },
+    // Open asks the query client where the host is; these tests never press it.
+    "@tanstack/react-query": { ...ReactQuery, useQueryClient: () => ({}) },
     "@getpaseo/plugin/client/ui": { Icon: () => null, Markdown, useToast: () => ({}), copyText: async () => {} },
   });
   const { followPageLink } = h.load("client/attachments.tsx");
