@@ -24,9 +24,9 @@ The panel lives in Explorer, beside the agent chat, so you can watch both. Open 
 
 <img src="images/4-pill.png" alt="The pill above the message box, showing two questions waiting" width="600">
 
-On phones, Progress opens in Explorer too. On any phone, the pill stays above the message box while a run is open, so there's always a way in. SVG files, videos and PDFs preview on desktop and in Paseo's web app. On phones, videos and PDFs open on the daemon host, and an SVG file copies its path. A PDF in the Deliverables tab also has a button beside Copy that opens it in a Paseo tab, which is where it shows on an iPhone or iPad.
+On phones, Progress opens in Explorer too. In Paseo's iPhone and Android apps, the pill stays above the message box while a run is open, so there's always a way in. SVG files, videos and PDFs preview on desktop and in Paseo's web app. On phones, videos and PDFs open on the daemon host, and an SVG file copies its path. A PDF in the Deliverables tab also has a button beside Copy that opens it in a Paseo tab, which is where it shows on an iPhone or iPad.
 
-The first time a run starts in a worktree whose Progress panel has never been opened, the pill reads **Progress** instead; pressing it opens the panel. Its icon spins while an agent in the worktree is running and tickets are left, and shows a checklist otherwise. The pill above the message box on phones uses the same icon. Once the panel has been opened there, the plugin writes an empty `progress-panel-opened` file next to the progress file and the nudge never comes back, even for later runs. It doesn't open the panel by itself because Paseo switches to a workspace to open its panel, which would pull you away from whatever you're looking at.
+While a run is open and nothing is waiting on you, the pill reads **Progress** whenever the panel is out of sight. Pressing it opens the panel. The pill goes away while the panel is on screen and comes back when you close Explorer or switch to another tab. This works in the desktop app and in a web browser, a phone's browser included. Its icon spins while an agent in the worktree is running and tickets are left, and shows a checklist otherwise. Questions and stuck items take the pill over whether the panel is on screen or not. Once the run finishes with nothing waiting, there's no pill. It doesn't open the panel by itself because Paseo switches to a workspace to open its panel, which would pull you away from whatever you're looking at.
 
 ## Install
 
@@ -62,7 +62,7 @@ Setting `PASEO_PROGRESS_PLUGIN_DIR` to a plugin folder makes the command run tha
 
 ## Language
 
-Progress comes in English, Korean and Simplified Chinese. To pick one, open the cog in the Progress panel and choose **Display → Language**. **System** follows each device's language and falls back to English for anything other than Korean and Simplified Chinese, so Traditional Chinese stays in English for now.
+Progress comes in English, Korean, Simplified Chinese and Spanish. To pick one, open the cog in the Progress panel and choose **Display → Language**. **System** follows each device's language and falls back to English for unsupported languages, including Traditional Chinese.
 
 The choice is saved on the Paseo host, so every device connected to it shows the same language. Progress can't follow Paseo's own language setting, because Paseo doesn't share it with plugins. Open dialogs and pills switch as soon as you change it. The **Progress** name and its **Open Progress** and **Settings** entries stay in English.
 
@@ -76,7 +76,7 @@ Paseo can open several workspaces on one folder, and each one gets its own dashb
 
 ### Saving run history to the repo
 
-If you want to keep runs, at the bottom of the panel press **Save to repo…** and pick a folder (or name a new one). From then on, each run is saved as its own file there, like `history/20261001-064512-export-feature.jsonl`, and updated as the run goes. Commit them like any other file. One file per run means two branches never write the same file, so merges don't conflict. The lock and the panel marker never go there.
+If you want to keep runs, at the bottom of the panel press **Save to repo…** and pick a folder (or name a new one). From then on, each run is saved as its own file there, like `history/20261001-064512-export-feature.jsonl`, and updated as the run goes. Commit them like any other file. One file per run means two branches never write the same file, so merges don't conflict. The lock never goes there.
 
 The choice covers every worktree of the repo and is kept in the repo's local git config (`paseo-progress.saveRuns`), which nothing commits. **Change…** picks another folder for future runs; **Stop saving** turns it off. Files already saved are never moved or deleted.
 
@@ -116,7 +116,7 @@ While it's on, the banner stops asking you to install the command and only offer
 
 ## Agent skill
 
-The plugin ships an agent skill, `paseo-progress`, that tells agents when to run each command during a multi-ticket job: set up the run, move tickets through their stages, ask questions, and finish. It has agents use the Progress tools when they have them and the command otherwise, stays short, and leaves the details to `paseo-progress --help`. Press **Install skill** in the Progress panel. It copies `paseo-progress` into `~/.agents/skills` (Codex, Gemini CLI and newer Antigravity), `~/.claude/skills` (Claude Code) and `~/.gemini/config/skills` (Antigravity), the folders Paseo installs its own skills into. Each copy is a plain folder, so Antigravity loads it on Windows too, with no admin rights or Developer Mode. A copy Progress made holds a `.installed-by-paseo-progress` file. When a plugin update changes the skill, Progress rewrites those copies as it starts. If it can't, the button changes to **Update skill**. Delete the `.installed-by-paseo-progress` file to keep a copy as your own, and Progress leaves it alone. It never replaces a skill folder it didn't make; that folder is skipped. To read what agents get, open **View skill** under Agent Skills in Progress settings.
+The plugin ships an agent skill, `paseo-progress`, that tells agents when to run each command during a multi-ticket job: set up the run, move tickets through their stages, ask questions, and finish. It has agents use the Progress tools when they have them and the command otherwise, stays short, and leaves the details to `paseo-progress --help`. Press **Install skill** in the Progress panel. It copies `paseo-progress` into `~/.agents/skills` (Codex, Gemini CLI and newer Antigravity), `~/.claude/skills` (Claude Code) and `~/.gemini/config/skills` (Antigravity), the folders Paseo installs its own skills into. Each copy is a plain folder, so Antigravity loads it on Windows too, with no admin rights or Developer Mode. A copy Progress made holds a `.installed-by-paseo-progress` file. When a plugin update changes the skill, Progress rewrites those copies as it starts. If it can't, the button changes to **Update skill**. Delete the `.installed-by-paseo-progress` file to keep a copy as your own, and Progress leaves it alone. It never replaces a skill folder it didn't make, or a link to a skills folder outside the plugin; it skips them. To read what agents get, open **View skill** under Agent Skills in Progress settings.
 
 From a terminal instead:
 
@@ -178,7 +178,8 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 - `paseo-progress` run from a shell outside Paseo belongs to no workspace. It records on the folder's dashboard, which a workspace stops showing once one of its agents records something.
 - A question asked before 1.17.0 in a run two workspaces shared shows only in the workspace that carries the run on. An answer sent from there doesn't reach an agent in the other workspace, so answer that agent in its own chat.
 - Progress folders outside the repo stay behind when a worktree is deleted. They're small, and you can delete them from `~/.local/state/paseo-progress/`.
-- Paseo can't open a panel without switching you to its workspace. So a new run shows a "Progress" pill, and you open the panel yourself.
+- Paseo can't open a panel without switching you to its workspace. So an open run shows a "Progress" pill while the panel is out of sight, and you open the panel yourself.
+- Paseo's iPhone and Android apps don't let Progress tell whether its panel is on screen, so there the "Progress" pill stays while a run is open, even with the panel showing.
 - Pills check busy worktrees every 5 seconds and quiet ones every 30. In a quiet worktree, a new question can take up to half a minute to show.
 - Previews cover images up to 10 MB, videos up to 200 MB and PDFs up to 100 MB (desktop and web apps only), the first 256 KB of a text file, and the first 500 items in a folder. The folder list leaves out hidden files. Audio files open in their default app, and other files copy their path. A video the app can't decode shows the player's error, and **Open** still works.
 - Sending right away joins a running turn on providers that can take a message mid-turn, like Claude Code and Codex. On others it interrupts the turn, as sending from the message box can. Either way, an answer waits while the agent is asking you for a permission.
@@ -190,9 +191,26 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 
 ## Changelog
 
-### 1.20.0
+### 1.21.0
 
 - [Improved] **Waiting answers use Paseo's own queue.** With **Wait** picked under **When you answer a working agent**, an answer to an agent in the middle of a turn now waits in the queue Paseo keeps for messages between agents, instead of one Progress kept itself. It reaches the agent as soon as the turn ends, also after Progress restarts, and after **Stop** it goes out with your next message. A waiting answer can no longer be sent early or discarded. Progress now needs Paseo 0.18.2 or later, the first version that queues a message from a plugin.
+
+### 1.20.3
+
+- [Fixed] **Your own skill links stay.** If `paseo-progress` is a link to your own skills folder, such as one in a dotfiles repo, Progress now leaves it alone. Before, it replaced the link with a copy each time it loaded. It still replaces the links that earlier versions made into the plugin.
+
+### 1.20.2
+
+- [Fixed] **The Progress pill comes back when you close the panel.** On desktop and on the web, the pill above the message box used to disappear for good once you'd opened the panel. Now it shows whenever a run is open and the panel is out of sight, and it hides while the panel is on screen. That includes a phone's browser.
+
+### 1.20.1
+
+- [Fixed] **Stuck items show in full.** A short stuck item in the pill's popover no longer fades out as if more text were hidden below it.
+- [Fixed] **The message box gets focus back.** On desktop, closing the pill's popover puts the cursor back in the message box instead of on the pill.
+
+### 1.20.0
+
+- [New] **Spanish.** Progress now comes in Spanish. Pick Español under Display in Progress settings, or let it follow each device's language.
 
 ### 1.19.2
 

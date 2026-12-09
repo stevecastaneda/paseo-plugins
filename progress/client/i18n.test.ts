@@ -12,12 +12,15 @@ const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
 test("explicit preferences override system locale without selecting Simplified for Traditional Chinese", () => {
   const { resolveLocale } = clientHarness(directory).load("client/i18n.ts");
+  for (const system of ["es", "es-419", "es-MX", "es_CO", "ES-es", "es-AR-u-ca-gregory"]) assert.equal(resolveLocale("system", system), "es", system);
   for (const system of ["ko", "ko-KR", "ko_KR", "KO-kr", "ko-KR-u-ca-gregory"]) assert.equal(resolveLocale("system", system), "ko", system);
   for (const system of ["zh", "zh-CN", "zh_SG", "zh-Hans", "zh-Hans-CN", "ZH-hans-sg", "zh-Hans-HK", "zh-Hans-TW", "zh-u-nu-hanidec", "zh-CN-u-ca-chinese"])
     assert.equal(resolveLocale("system", system), "zh-CN", system);
   for (const system of ["", "en-US", "fr-FR", "zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-Hant-CN", "zh-Hant-TW-u-nu-hanidec", "zh-US"])
     assert.equal(resolveLocale("system", system), "en", system);
   assert.equal(resolveLocale("en", "ko-KR"), "en");
+  assert.equal(resolveLocale("en", "es-419"), "en");
+  assert.equal(resolveLocale("es", "en-US"), "es");
   assert.equal(resolveLocale("en", "zh-CN"), "en");
   assert.equal(resolveLocale("ko", "en-US"), "ko");
   assert.equal(resolveLocale("zh-CN", "en-US"), "zh-CN");
@@ -29,6 +32,7 @@ test("display preferences and question behavior have separate documents and defa
   assert.equal(displaySettings.scope, "host");
   assert.equal(questionSettings.id, "questions");
   assert.deepEqual(plain(displaySettings.schema.parse({})), { language: "system" });
+  assert.deepEqual(plain(displaySettings.schema.parse({ language: "es" })), { language: "es" });
   assert.deepEqual(plain(displaySettings.schema.parse({ language: "ko" })), { language: "ko" });
   assert.deepEqual(plain(questionSettings.schema.parse({})), { mode: "work-around" });
   assert.equal(displaySettings.schema.safeParse({ language: "fr" }).success, false);
@@ -38,26 +42,34 @@ test("display preferences and question behavior have separate documents and defa
 test("catalogs cover statuses, modes and note kinds while preserving authored interpolation", () => {
   const { messagesFor } = clientHarness(directory).load("client/i18n.ts");
   const en = messagesFor("en");
+  const es = messagesFor("es");
   const ko = messagesFor("ko");
   const zh = messagesFor("zh-CN");
   assert.deepEqual(Object.keys(en).sort(), Object.keys(ko).sort());
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(es).sort());
   assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort());
   assert.deepEqual(Object.keys(en.status), Object.keys(ko.status));
   assert.deepEqual(Object.keys(en.status), Object.keys(zh.status));
   assert.deepEqual(Object.keys(en.questionModes), ["stop", "work-around", "keep-building"]);
   assert.deepEqual(Object.keys(en.noteKinds), Object.keys(ko.noteKinds));
   assert.deepEqual(Object.keys(en.noteKinds), Object.keys(zh.noteKinds));
+  assert.deepEqual(Object.keys(en.status), Object.keys(es.status));
+  assert.deepEqual(Object.keys(en.questionModes), Object.keys(es.questionModes));
+  assert.deepEqual(Object.keys(en.noteKinds), Object.keys(es.noteKinds));
+  assert.deepEqual(Object.keys(en.toolRow), Object.keys(es.toolRow));
   assert.deepEqual([0, 1, 2].map(en.questionCount), ["0 questions", "1 question", "2 questions"]);
+  assert.deepEqual([0, 1, 2].map(es.questionCount), ["0 preguntas", "1 pregunta", "2 preguntas"]);
   assert.deepEqual([0, 1, 2].map(ko.questionCount), ["질문 0개", "질문 1개", "질문 2개"]);
   assert.deepEqual([0, 1, 2].map(zh.questionCount), ["0 个问题", "1 个问题", "2 个问题"]);
   const authored = "API ${x} <b>Quoted</b> /tmp/My File.md";
-  for (const m of [en, ko, zh]) {
+  for (const m of [en, es, ko, zh]) {
     assert.ok(m.openItem(authored).includes(authored));
     assert.ok(m.copyItemPath(authored).includes(authored));
     assert.ok(m.stageLabel(authored).includes(authored));
     assert.ok(m.headlineDone(1, 2, authored).toLowerCase().includes(authored.toLowerCase()));
     assert.ok(m.itemHeading(authored).startsWith(authored));
   }
+  assert.equal(es.itemHeading("API Task"), "API Task");
   assert.equal(ko.itemHeading("Ticket"), "Ticket");
   assert.equal(zh.itemHeading("Ticket"), "Ticket");
 });
@@ -84,10 +96,14 @@ test("client duration boundaries localize while shared CLI formatters remain Eng
   }
   assert.equal(formatClientWorkDone("ko", 0, 90), "0분 / 1시간 30분");
   assert.equal(formatClientWorkDone("ko", 30, 90, 62), "1시간 2분");
+  assert.equal(formatClientMinutes("es", 0.99), "<1 min");
+  assert.equal(formatClientWorkDone("es", 0, 90), "0 min de 1 h 30 min");
+  assert.equal(formatClientWorkDone("es", 30, 90, 62), "1 h 2 min");
   assert.equal(formatClientWorkDone("zh-CN", 0, 90), "0 分钟 / 1 小时 30 分钟");
   assert.equal(formatClientWorkDone("zh-CN", 30, 90, 62), "1 小时 2 分钟");
   assert.equal(formatWorkDone(0, 90), "0m of 1h 30m");
   const now = Date.parse("2026-10-21T12:00:00Z");
+  assert.equal(formatClientAgo("es", new Date(now - 60_000).toISOString(), now), "hace 1 min");
   assert.equal(formatClientAgo("ko", new Date(now - 59_999).toISOString(), now), "방금");
   assert.equal(formatClientAgo("ko", new Date(now - 60_000).toISOString(), now), "1분 전");
   assert.equal(formatClientAgo("zh-CN", new Date(now - 59_999).toISOString(), now), "刚刚");
@@ -98,7 +114,7 @@ test("client duration boundaries localize while shared CLI formatters remain Eng
 test("clock formatting uses explicit locales and local calendar-day boundaries", () => {
   const { formatClientClock, formatClientTimeOfDay } = clientHarness(directory).load("client/i18n.ts");
   const at = new Date(2026, 9, 21, 13, 8);
-  for (const locale of ["en", "ko", "zh-CN"]) {
+  for (const locale of ["en", "es", "ko", "zh-CN"]) {
     const full = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
     const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(at);
     assert.equal(formatClientClock(locale, at.toISOString()), full);
@@ -120,6 +136,7 @@ test("a job's reported percent and ETA read in the viewer's language, relative t
   assert.deepEqual(plain(formatClientEta("en", at(70), now)), { left: "1h 10m left", around: `done around ${around(70, "en")}`, past: false });
   assert.deepEqual(plain(formatClientEta("zh-CN", at(16), now)), { left: "剩余 16 分钟", around: `预计 ${around(16, "zh-CN")} 完成`, past: false });
   assert.deepEqual(plain(formatClientEta("ko", at(16), now)), { left: "16분 남음", around: `${around(16, "ko")}쯤 완료 예정`, past: false });
+  assert.deepEqual(plain(formatClientEta("es", at(1), now)), { left: "1 min para terminar", around: `Fin previsto: ${around(1, "es")} aprox.`, past: false });
   assert.deepEqual(plain(formatClientEta("ko", at(-3), now)), { left: "예정보다 3분 지남", around: `${around(-3, "ko")}쯤 완료 예정`, past: true });
   assert.equal(formatClientEta("en", at(0.5), now).left, "due now");
   assert.deepEqual(plain(formatClientEta("en", at(-3), now)), { left: "due 3m ago", around: `done around ${around(-3, "en")}`, past: true });
@@ -258,7 +275,6 @@ test("pill icons update same-mode titles and labels without extra polls and igno
       questions: attention ? 2 : 0,
       stuck: attention ? 1 : 0,
       run: "ticketsLeft",
-      panelOpened: attention,
     };
     const stop = h.load("client/pills.tsx").contributePills(h.client);
     h.agents.bootstrap([{ agent: { id: "a", workspaceId: "w" } }]);

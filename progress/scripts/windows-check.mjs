@@ -24,6 +24,7 @@ const reported = join(work, "reported plugin");
 mkdirSync(join(reported, "server"), { recursive: true });
 mkdirSync(join(reported, "skills", "paseo-progress"), { recursive: true });
 writeFileSync(join(reported, "skills", "paseo-progress", "SKILL.md"), "---\nname: paseo-progress\ndescription: Reported copy.\n---\n");
+writeFileSync(join(reported, "paseo-plugin.json"), JSON.stringify({ id: "progress" }));
 writeFileSync(join(reported, "server", "cli.ts"), `console.log("${ECHO} " + JSON.stringify(process.argv.slice(2)));\n`);
 
 // A stand-in for Paseo's command. It answers `plugin ls progress --json` and
@@ -207,6 +208,22 @@ check(
 check("the old ~/.codex/skills junction is removed", lstatSync(codex, { throwIfNoEntry: false }) === undefined, codex);
 copiesArePlainFolders("after an old junction migrates");
 goFinds("after an old junction migrates");
+
+const dotfiles = join(work, "dotfiles", "skills", "paseo-progress");
+mkdirSync(dotfiles, { recursive: true });
+writeFileSync(join(dotfiles, "SKILL.md"), "mine");
+const ownLink = join(skillFolders[1], "paseo-progress");
+rmSync(ownLink, { recursive: true, force: true });
+symlinkSync(dotfiles, ownLink, "junction");
+const kept = syncSkill(updated, "update");
+check(
+  "a junction to the user's own skills folder stays, and nothing is written through it",
+  kept.code === 0 &&
+    lstatSync(ownLink).isSymbolicLink() &&
+    readFileSync(join(dotfiles, "SKILL.md"), "utf8") === "mine" &&
+    !existsSync(join(dotfiles, ".installed-by-paseo-progress")),
+  kept.detail || ownLink,
+);
 
 rmSync(work, { recursive: true, force: true });
 console.log(`\n${results.filter(Boolean).length} of ${results.length} checks pass (${process.platform}, Node ${process.version})`);

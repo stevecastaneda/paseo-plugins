@@ -3,16 +3,11 @@ import { createHash } from "node:crypto";
 import { hasTicketsAndAllSettled, type Dashboard } from "../shared/dashboard.ts";
 import type { AttentionResult, DashboardResult, RunState } from "../shared/rpc.ts";
 import { type GivenAnswers, withAnswers } from "./answers.ts";
-import { markPanelOpened, readProgress } from "./progress-file.ts";
+import { readProgress } from "./progress-file.ts";
 import { findRoot, panelDashboardAt } from "./paths.ts";
 import { historyFolder, inGitRepo, listFolders, setHistoryFolder } from "./store.ts";
 
 const versions = new WeakMap<Dashboard, { key: string; version: string }>();
-
-export async function handleMarkPanelOpened(input: { workspaceId: string; workspaceDirectory: string }, _context: PluginHandlerContext) {
-  await markPanelOpened(panelDashboardAt(input).root);
-  return {};
-}
 
 // The panel polls with the version it already has; when nothing it shows has
 // changed, the reply is just "unchanged" instead of the whole dashboard again.
@@ -26,7 +21,7 @@ export async function handleGetDashboard(
   const savedTo = await historyFolder(at.root);
   const inRepo = await inGitRepo(at.root);
   const answered = withAnswers(result.dashboard, at, answers);
-  const key = JSON.stringify([result.panelOpened, file, savedTo, inRepo, answered.key]);
+  const key = JSON.stringify([file, savedTo, inRepo, answered.key]);
   let cached = versions.get(result.dashboard);
   if (!cached || cached.key !== key) {
     cached = {
@@ -43,13 +38,12 @@ export async function handleGetDashboard(
 
 // Just what a message-box pill needs, so polling every workspace stays small.
 export async function handleGetAttention(input: { workspaceId: string; workspaceDirectory: string }, _context: PluginHandlerContext): Promise<AttentionResult> {
-  const { configured, dashboard, panelOpened } = await readProgress(panelDashboardAt(input));
+  const { configured, dashboard } = await readProgress(panelDashboardAt(input));
   return {
     configured,
     questions: dashboard.questions.open.length,
     stuck: dashboard.stuck.length,
     run: runState(dashboard),
-    panelOpened,
   };
 }
 

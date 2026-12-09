@@ -10,8 +10,8 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { runCli } from "./cli.ts";
-import { handleGetAttention, handleGetDashboard, handleListFolders, handleMarkPanelOpened, handleSetHistoryFolder } from "./dashboard.ts";
-import { markPanelOpened, outsideDirectory, readProgress } from "./progress-file.ts";
+import { handleGetAttention, handleGetDashboard, handleListFolders, handleSetHistoryFolder } from "./dashboard.ts";
+import { outsideDirectory, readProgress } from "./progress-file.ts";
 import { panelDashboardAt } from "./paths.ts";
 import { formatMinutes, formatTimeOfDay, formatWorkDone } from "../shared/format.ts";
 import { finishedToFold, headlineText, livenessOf, statusLineState, type Ticket } from "../shared/dashboard.ts";
@@ -286,16 +286,6 @@ test("a ticket waiting for another is not stuck, even if marked blocked, until t
   assert.equal((await w.dashboard()).dashboard.tickets.find((ticket) => ticket.id === "T02")?.waitsFor, undefined, "an empty value clears it");
 });
 
-test("opening the panel is remembered in the worktree", async (t) => {
-  const w = await worktree(t);
-  await w.run("start", "Export");
-  assert.equal((await w.dashboard()).panelOpened, false);
-  await markPanelOpened(w.dashboardAt.root);
-  assert.equal((await w.dashboard()).panelOpened, true);
-  await w.run("start", "Another run");
-  assert.equal((await w.dashboard()).panelOpened, true, "a new run doesn't bring the pill back");
-});
-
 test("a worktree without a progress file reads as not configured", async (t) => {
   const w = await worktree(t);
   const result = await w.dashboard();
@@ -499,8 +489,6 @@ test("a workspace below the worktree root reads the root's progress and attachme
   assert.equal(result.dashboard.run?.title, "From the app");
   assert.equal(result.root, w.directory, "the panel resolves stored paths against the worktree root");
   assert.equal((await handleGetAttention(input, context)).questions, 1);
-  await handleMarkPanelOpened(input, context);
-  assert.equal((await handleGetAttention(input, context)).panelOpened, true);
   assert.deepEqual(await previewDeliverable(panelDashboardAt(input), "D1"), { kind: "markdown", markdown: "# A", bytes: 3, truncated: false });
 });
 
@@ -536,14 +524,10 @@ test("the pill check returns only counts and run state", async (t) => {
   const w = await worktree(t);
   const context = { paseo: {} as PluginHandlerContext["paseo"] };
   const input = { workspaceId: "ws-1", workspaceDirectory: w.directory };
-  assert.deepEqual(await handleGetAttention(input, context), { configured: false, questions: 0, stuck: 0, run: "closed", panelOpened: false });
+  assert.deepEqual(await handleGetAttention(input, context), { configured: false, questions: 0, stuck: 0, run: "closed" });
   await w.run("start", "Run");
   await w.run("question", "ask", "Spacing", "Tighter?", "--option", "A=Yes | tighter", "--option", "B=No | as is", "--recommend", "A");
-  assert.deepEqual(
-    await handleGetAttention(input, context),
-    { configured: true, questions: 1, stuck: 0, run: "ticketsLeft", panelOpened: false },
-    "no tickets yet",
-  );
+  assert.deepEqual(await handleGetAttention(input, context), { configured: true, questions: 1, stuck: 0, run: "ticketsLeft" }, "no tickets yet");
   await w.run("ticket", "add", "Ticket 01", "--estimate", "10");
   await w.run("ticket", "add", "Ticket 02", "--estimate", "10");
   await w.run("ticket", "update", "T01", "--status", "done");
@@ -551,7 +535,7 @@ test("the pill check returns only counts and run state", async (t) => {
   await w.run("ticket", "update", "T02", "--status", "skipped");
   assert.deepEqual(
     await handleGetAttention(input, context),
-    { configured: true, questions: 1, stuck: 0, run: "ticketsSettled", panelOpened: false },
+    { configured: true, questions: 1, stuck: 0, run: "ticketsSettled" },
     "every ticket done or skipped, finish not called",
   );
   await w.run("question", "answer", "Q1", "A");
@@ -614,22 +598,6 @@ test("rewriting or deleting the file invalidates the reduced dashboard", async (
   assert.equal((await w.dashboard()).configured, false);
   await writeFile(path, text);
   assert.equal((await w.dashboard()).dashboard.run?.title, "Run A");
-});
-
-test("opening the panel changes the response version without rebuilding the dashboard", async (t) => {
-  const w = await worktree(t);
-  await w.run("start", "Run");
-  const context = { paseo: {} as PluginHandlerContext["paseo"] };
-  const input = { workspaceId: "ws-1", workspaceDirectory: w.directory };
-  const first = await handleGetDashboard(input, context);
-  assert.ok("dashboard" in first);
-  await markPanelOpened(w.dashboardAt.root);
-  const opened = await handleGetDashboard({ ...input, since: first.version }, context);
-  assert.ok("dashboard" in opened);
-  assert.strictEqual(opened.dashboard, first.dashboard);
-  assert.equal(opened.panelOpened, true);
-  assert.notEqual(opened.version, first.version);
-  assert.deepEqual(await handleGetDashboard({ ...input, since: opened.version }, context), { unchanged: true, version: opened.version });
 });
 
 test("the command runs as a script and stamps the real time", async (t) => {
@@ -2126,6 +2094,35 @@ test("Install skill copies the skill for every agent, updates only its own copie
   assert.equal((await skillStatus([elsewhere], "v2")).state, "foreign", "a link this plugin didn't make");
 });
 
+test("a link to the user's own skills folder is left alone, and a link to a deleted plugin copy is replaced", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "progress-skill-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const [agents, claude] = defaultSkillPaths(home);
+  const dotfiles = join(home, "dotfiles");
+  const mine = skillSource(dotfiles);
+  await mkdir(mine, { recursive: true });
+  await writeFile(join(mine, "SKILL.md"), "mine");
+  await writeFile(join(dotfiles, "paseo-plugin.json"), JSON.stringify({ id: "another-plugin" }));
+  const gone = skillSource(join(home, "deleted-copy"));
+  for (const [path, target] of [
+    [agents, mine],
+    [claude, gone],
+  ]) {
+    await mkdir(dirname(path), { recursive: true });
+    await symlink(target, path, "junction");
+  }
+  assert.deepEqual(
+    (await skillStatus([agents, claude], "v2")).targets.map((target) => target.state),
+    ["foreign", "outdated"],
+    "only a link into a copy of this plugin, or one whose copy is gone, came from an earlier version",
+  );
+  assert.equal(await syncSkill([agents, claude], "v2", "update"), true);
+  assert.equal((await lstat(agents)).isSymbolicLink(), true, "the user's link stays");
+  assert.equal(await readFile(join(mine, "SKILL.md"), "utf8"), "mine", "nothing is written through the user's link");
+  assert.equal((await lstat(claude)).isSymbolicLink(), false, "the dangling link is a copy now");
+  assert.equal(await readFile(join(claude, "SKILL.md"), "utf8"), "v2");
+});
+
 test("on load, links from earlier versions become copies, a missing copy waits for Install skill, and the old Codex link goes", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "progress-skill-"));
   t.after(() => rm(home, { recursive: true, force: true }));
@@ -2140,6 +2137,7 @@ test("on load, links from earlier versions become copies, a missing copy waits f
   ]) {
     await mkdir(skillSource(plugin), { recursive: true });
     await writeFile(join(skillSource(plugin), "SKILL.md"), text);
+    await writeFile(join(plugin, "paseo-plugin.json"), JSON.stringify({ id: "progress" }));
   }
   for (const [path, plugin] of [
     [agents, running],
@@ -2277,11 +2275,10 @@ test("a repo's .scratch, committed or not, is left alone and never read", async 
 
       assert.equal((await repo.run(repo.directory, "start", "Mine")).code, 0);
       assert.equal((await repo.run(repo.directory, "activity", "add", "My step")).code, 0);
-      await handleMarkPanelOpened({ workspaceId: "ws-1", workspaceDirectory: repo.directory }, context);
       const result = await handleGetDashboard({ workspaceId: "ws-1", workspaceDirectory: repo.directory }, context);
       assert.ok("dashboard" in result);
       assert.match(result.file, /^~\/\.local\/state\/paseo-progress\//, "from the store outside the repo");
-      assert.deepEqual([result.dashboard.run?.title, result.panelOpened], ["Mine", true]);
+      assert.equal(result.dashboard.run?.title, "Mine");
       assert.deepEqual(result.dashboard.deliverables, [], "nothing the .scratch file lists shows");
       assert.doesNotMatch(await readFile(join(outsideDirectory(repo.directory), "progress.jsonl"), "utf8"), /Planted/, "and none of it is copied out");
       assert.deepEqual(await snapshot(join(repo.directory, ".scratch")), before, "every file in .scratch is as it was");
@@ -2320,13 +2317,6 @@ test("a repo's .scratch can't lead Progress to write, truncate or delete anythin
         await symlink(join(outsideDir, "victim.txt"), scratch(directory, "progress.jsonl"));
       },
     },
-    {
-      name: "the panel marker links outside",
-      plant: async (directory, outsideDir) => {
-        await withRun(directory);
-        await symlink(join(outsideDir, "victim.txt"), scratch(directory, "progress-panel-opened"));
-      },
-    },
     { name: ".scratch links to a folder 0.1.x left outside", plant: (directory, outsideDir) => symlink(scratch(outsideDir), scratch(directory)) },
     {
       name: "the lock links to a folder outside",
@@ -2353,12 +2343,11 @@ test("a repo's .scratch can't lead Progress to write, truncate or delete anythin
           await git(repo.directory, "add", "-A");
           await git(repo.directory, "commit", "-qm", "a cloned repo with links");
         }
-        await handleMarkPanelOpened({ workspaceId: "ws-1", workspaceDirectory: repo.directory }, context);
         assert.equal((await repo.run(repo.directory, "start", "hello")).code, 0, "commands still work");
         const result = await handleGetDashboard({ workspaceId: "ws-1", workspaceDirectory: repo.directory }, context);
         assert.ok("dashboard" in result);
         assert.deepEqual(await snapshot(outsideDir), before, "nothing outside the repo changed");
-        assert.deepEqual([result.dashboard.run?.title, result.panelOpened], ["hello", true], "the panel still works");
+        assert.equal(result.dashboard.run?.title, "hello", "the panel still works");
         assert.match(result.file, /^~\/\.local\/state\/paseo-progress\//, "from the store outside the repo");
       });
 });

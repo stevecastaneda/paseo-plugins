@@ -206,9 +206,10 @@ function arrowSize(layout: { compact: boolean; platform: "ios" | "android" | "we
       useContext: () => ({ locale: "en", messages }),
       useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, () => {}],
       useRef: (current: unknown) => ({ current }),
+      useEffect: () => {},
     },
     "react-native": { Platform: { OS: "web" }, View: "View", Text: "Text" },
-    "@getpaseo/plugin/client": { useWorkspace: () => "/work", useRpc: () => async () => ({}), useAgent: () => null },
+    "@getpaseo/plugin/client": { useWorkspace: () => "/work", useRpc: () => async () => ({}), useAgent: () => null, useComposers: () => [] },
     "@tanstack/react-query": {
       useQuery: () => ({ data: { configured: true, root: "/work", dashboard } }),
       useQueryClient: () => ({ getQueryData: () => undefined }),

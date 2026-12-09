@@ -1,6 +1,6 @@
-import { type PluginButtonContentProps, useWorkspace } from "@getpaseo/plugin/client";
+import { type PluginButtonContentProps, useComposers, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import type { Dashboard } from "../shared/dashboard";
 import { useDashboard } from "./dashboard-query";
@@ -27,13 +27,15 @@ const shownQuestions = new Map<string, string>();
 
 // What the pill opens: the open questions with their Send and Copy buttons, and anything
 // stuck, so the user can answer without leaving the chat.
-export function AttentionPopover({ theme, host, layout, workspaceId, close, openPanel }: PluginButtonContentProps & { openPanel(): void }) {
+export function AttentionPopover(props: PluginButtonContentProps & { openPanel(): void }) {
+  const { theme, host, layout, workspaceId, close, openPanel } = props;
   const { messages: m } = useProgressLanguage();
   const colors = theme.colors;
   // Paseo draws the desktop popover on surface1 and the phone sheet on surface0.
   const onSurface1 = !layout.compact;
   // Pressed with a finger: the phone apps, and any phone-sized screen, browsers included.
   const touch = layout.compact || layout.platform !== "web";
+  useFocusComposerOnClose(props.context === "agent" ? props.agentId : null, touch ? null : m.needsYou);
   const directory = useWorkspace(workspaceId, (workspace) => workspace.directory);
   const query = useDashboard(host.id, workspaceId, directory);
   const dashboard = query.data?.configured ? query.data.dashboard : null;
@@ -112,6 +114,26 @@ export function AttentionPopover({ theme, host, layout, workspaceId, close, open
   );
 }
 
+const page = globalThis as unknown as { document?: { activeElement: { getAttribute(name: string): string | null } | null } };
+
+// Paseo gives focus back to the pill when the popover closes, and its focus ring is cut off
+// there. On desktop the message box takes it instead, ready to type. Only when the pill got it:
+// focusing a composer that is off screen would switch tabs.
+function useFocusComposerOnClose(agentId: string | null, pillTitle: string | null) {
+  const composer = useComposers({ agentId: agentId ?? "" })[0];
+  const latest = useRef({ composer, pillTitle });
+  latest.current = { composer, pillTitle };
+  useEffect(
+    () => () => {
+      const closed = latest.current;
+      if (!closed.composer || !closed.pillTitle) return;
+      if (page.document?.activeElement?.getAttribute("aria-label") !== closed.pillTitle) return;
+      void closed.composer.focus().catch(() => undefined);
+    },
+    [],
+  );
+}
+
 // On a phone the popover is a sheet that already scrolls, and sizes itself to
 // whichever scroll view reports last. Paseo 0.10.1 turns a ScrollView inside it
 // into one of those, so a short list would shrink the sheet to its title.
@@ -119,10 +141,11 @@ function List({ compact, maxHeight, surface, children }: { compact: boolean; max
   const [moreBelow, setMoreBelow] = useState(false);
   const size = useRef({ viewport: 0, content: 0, offset: 0 });
   if (compact) return <View style={{ gap: 12 }}>{children}</View>;
+  // Always set: the content and viewport sizes can arrive in one batch, so a check against
+  // this render's `moreBelow` would drop the second answer and leave a fade over a short list.
   const measure = (next: Partial<typeof size.current>) => {
     const s = Object.assign(size.current, next);
-    const below = s.offset + s.viewport < s.content - 1;
-    if (below !== moreBelow) setMoreBelow(below);
+    setMoreBelow(s.offset + s.viewport < s.content - 1);
   };
   return (
     <View style={{ position: "relative" }}>

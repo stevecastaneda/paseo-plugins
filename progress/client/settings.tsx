@@ -69,6 +69,7 @@ function AnswerSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
 
 const LANGUAGE_LABELS: Record<Exclude<LanguagePreference, "system">, string> = {
   en: "English",
+  es: "Español",
   ko: "한국어",
   "zh-CN": "简体中文",
 };
