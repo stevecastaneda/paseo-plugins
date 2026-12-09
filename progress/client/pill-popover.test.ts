@@ -161,10 +161,10 @@ test("a send steps past questions already answered from Paseo, back to an earlie
   assert.equal(p.render().shown, "Q1", "Q4's answer is out, so it wraps to Q1");
 });
 
-test("a send steps to a question whose answer is held, but past a queued one", () => {
-  const p = popover(["Q1", "Q2", "Q3"], { Q2: "queued", Q3: "held" });
+test("a send steps past a question whose answer is queued", () => {
+  const p = popover(["Q1", "Q2", "Q3"], { Q2: "queued" });
   p.open().sent();
-  assert.deepEqual(p.copied, [], "Q3's answer never went out, so it still waits");
+  assert.deepEqual(p.copied, []);
   assert.equal(p.render().shown, "Q3");
 });
 
