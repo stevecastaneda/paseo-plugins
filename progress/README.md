@@ -192,6 +192,10 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 
 ## Changelog
 
+### 1.21.2
+
+- [Fixed] **A special file can't freeze Progress.** If an agent recorded a named pipe as a deliverable, pressing it left Progress waiting for data that never came. A few of those froze Progress in every workspace until Paseo restarted. Now the preview says it isn't a file.
+
 ### 1.21.1
 
 - [Fixed] **Download files from another computer.** In the desktop or web app connected to a daemon on another computer, **Open** used to open the file on the daemon's computer, where nobody was looking, and a failure copied a path that only exists there. The button now reads **Download** and saves the file to the computer you're on, and pressing an audio file does the same. This works even when the daemon's computer can't open files, like a Linux server. On the daemon's own computer and in the phone apps, **Open** works as before. A browser has no computer name, so a browser on another computer with a fast direct link to the daemon (40 ms or less) still counts as the daemon's computer and keeps **Open**. Thanks to @Heyvhuang.
