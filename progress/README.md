@@ -194,6 +194,10 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 
 ## Changelog
 
+### 1.22.1
+
+- [Fixed] **The pill's popover has room around its text and scrolls on phones again.** Since Paseo 0.20, the text in the popover touched its edges, and on a phone a long question was cut off with no way to scroll to its choices. The question now scrolls between the question count and **Open Progress**, which stay in place, and uses the full height Paseo gives the popover.
+
 ### 1.22.0
 
 - [Improved] **Waiting answers use Paseo's own queue.** With **Wait** picked under **When you answer a working agent**, an answer to an agent in the middle of a turn now waits in Paseo's queue above the message box, instead of in one Progress kept itself. You see it there with your own queued messages and can send it now, edit it or cancel it. It reaches the agent as soon as the turn ends, also after Progress or the daemon restarts, and after **Stop** it goes out with your next message. Progress's own **Send now** and **Discard** buttons are gone. A choice you already sent can be pressed again, so an answer you cancelled above the message box is one press away. An answer still waiting in Progress's old queue when you update doesn't go out: its question shows as open again, so answer it once more. Progress now needs Paseo 0.19.1 or later. Paseo shows a plugin's queued message from 0.19.0, and from 0.19.1 a message you send mid-turn no longer takes the waiting answer along with it.

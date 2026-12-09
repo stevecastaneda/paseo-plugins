@@ -22,7 +22,7 @@ function text(node: unknown): string {
 }
 
 // `given`: the state of an answer already given from Paseo, by question.
-function popover(questions: string[], given: Record<string, string> = {}) {
+function popover(questions: string[], given: Record<string, string> = {}, layout = { compact: false, touch: false }) {
   let messages: unknown;
   let slots: unknown[] = [];
   let cursor = 0;
@@ -70,8 +70,7 @@ function popover(questions: string[], given: Record<string, string> = {}) {
       dashboard,
       workspaceId: "w",
       root: "/repo",
-      compact: false,
-      touch: false,
+      ...layout,
       onSurface1: true,
       onCopy: (question: { id: string }, letter: string) => copied.push(`${question.id} ${letter}`),
       onSent: () => copied.push("sent"),
@@ -85,7 +84,7 @@ function popover(questions: string[], given: Record<string, string> = {}) {
     const listHookCursor = cursor;
     const drawList = () => {
       cursor = listHookCursor;
-      const element = find(tree, (props) => "maxHeight" in props)!;
+      const element = find(tree, (props) => "surface" in props)!;
       const drawn = (element.type as (props: unknown) => Element)(element.props);
       const scroll = find(drawn, (props) => "onScroll" in props)!.props;
       const fade = drawn.props.children[1] as Element | null;
@@ -188,6 +187,19 @@ test("a question taller than the list fades at the bottom until scrolled to the 
   assert.equal(report("onScroll", { nativeEvent: { contentOffset: { y: 100 } } }), true, "still 100px left");
   assert.equal(report("onScroll", { nativeEvent: { contentOffset: { y: 200 } } }), false, "scrolled to the end");
   assert.equal(report("onScroll", { nativeEvent: { contentOffset: { y: 150 } } }), true, "scrolled back up");
+});
+
+// Paseo 0.20 gives a popover a bare canvas: no scroll view and no padding of its own.
+test("the list scrolls in its own padding and takes the height the popover has left", () => {
+  for (const layout of [
+    { compact: false, touch: false },
+    { compact: true, touch: true },
+  ]) {
+    const { scroll } = popover(["Q1", "Q2"], {}, layout).open().drawList();
+    assert.equal(scroll.style.flex, 1, "fills the canvas between the header and Open Progress");
+    assert.equal(scroll.style.maxHeight, undefined, "Paseo caps the canvas, not a height of the plugin's");
+    assert.equal(scroll.contentContainerStyle.padding, 12);
+  }
 });
 
 test("a question that fits the list shows no fade", () => {
