@@ -61,7 +61,20 @@ async function setup(t: TestContext, mode: "queue" | "now" = "queue") {
   const given = async ({ answers }: { answers: GivenAnswers }) => {
     return withAnswers((await readProgress(at)).dashboard, at, answers).dashboard.questions.open.map((question) => question.given?.state);
   };
-  return { directory, home, agent, sends, paseo, start, run, ask, target, given, texts: () => sends.map((send) => send.text), behaviors: () => sends.map((send) => (send.options as { activeTurnBehavior: string }).activeTurnBehavior) };
+  return {
+    directory,
+    home,
+    agent,
+    sends,
+    paseo,
+    start,
+    run,
+    ask,
+    target,
+    given,
+    texts: () => sends.map((send) => send.text),
+    behaviors: () => sends.map((send) => (send.options as { activeTurnBehavior: string }).activeTurnBehavior),
+  };
 }
 
 test("an agent that isn't working gets the answer at once, and only once", async (t) => {
@@ -225,7 +238,14 @@ test("two workspaces on one folder keep their answers apart, even to questions a
   }
   const paseo = {
     agents: {
-      ref: (id: string) => ({ status: "running", workspaceId: workspaces[id], archivedAt: null, pendingPermissions: [], refresh: async () => ({}), send: async () => {} }),
+      ref: (id: string) => ({
+        status: "running",
+        workspaceId: workspaces[id],
+        archivedAt: null,
+        pendingPermissions: [],
+        refresh: async () => ({}),
+        send: async () => {},
+      }),
     },
   } as never;
   const answers = new GivenAnswers(async () => "queue", home);
