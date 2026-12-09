@@ -10,17 +10,16 @@ export const answerSchema = z.union([
 ]);
 export type Answer = z.infer<typeof answerSchema>;
 
-// `queued` waits for the agent's turn to end. `held` waits for the user: the
-// turn was stopped, the send failed, or the plugin restarted.
-export const ANSWER_STATES = ["queued", "held", "sent"] as const;
+// `queued` waits in Paseo's queue for the agent's turn to end.
+export const ANSWER_STATES = ["queued", "sent"] as const;
 export type AnswerState = (typeof ANSWER_STATES)[number];
 
 // The user's latest answer to an open question, until the agent records it.
 export type GivenAnswer = { answer: Answer; state: AnswerState };
 
-// What happened to an answer. `gone`: the agent that asked is no longer in this
-// workspace. `closed`: the question is no longer open.
-export type SendResult = AnswerState | "gone" | "closed";
+// What happened to an answer. `failed`: Paseo didn't take it. `gone`: the agent
+// that asked is no longer in this workspace. `closed`: the question is no longer open.
+export type SendResult = AnswerState | "failed" | "gone" | "closed";
 
 export function sameAnswer(a: Answer, b: Answer): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
