@@ -2,7 +2,7 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { createHash } from "node:crypto";
 import { hasTicketsAndAllSettled, type Dashboard } from "../shared/dashboard.ts";
 import type { AttentionResult, DashboardResult, RunState } from "../shared/rpc.ts";
-import { type AnswerQueue, withAnswers } from "./answers.ts";
+import { type GivenAnswers, withAnswers } from "./answers.ts";
 import { markPanelOpened, readProgress } from "./progress-file.ts";
 import { findRoot, panelDashboardAt } from "./paths.ts";
 import { historyFolder, inGitRepo, listFolders, setHistoryFolder } from "./store.ts";
@@ -18,10 +18,9 @@ export async function handleMarkPanelOpened(input: { workspaceId: string; worksp
 // changed, the reply is just "unchanged" instead of the whole dashboard again.
 export async function handleGetDashboard(
   input: { workspaceId: string; workspaceDirectory: string; since?: string },
-  context: PluginHandlerContext,
-  answers?: AnswerQueue,
+  _context: PluginHandlerContext,
+  answers?: GivenAnswers,
 ): Promise<DashboardResult | { unchanged: true; version: string }> {
-  answers?.capture(context.paseo);
   const at = panelDashboardAt(input);
   const { file, ...result } = await readProgress(at);
   const savedTo = await historyFolder(at.root);

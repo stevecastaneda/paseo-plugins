@@ -33,7 +33,7 @@ test("the user hears what became of the answer", async () => {
   for (const [result, taken, says] of [
     ["sent", true, "Sent your answer to Q2"],
     ["queued", true, "Queued your answer to Q2. It goes out when the agent's turn ends."],
-    ["held", true, "error: Could not send your answer to Q2. Try again from the question."],
+    ["failed", false, "error: Could not send your answer to Q2. Try again from the question."],
     ["gone", false, "error: The agent that asked Q2 is no longer here. Copy the answer instead."],
     ["closed", false, "error: Q2 is no longer open"],
   ]) {

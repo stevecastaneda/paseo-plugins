@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { AnswerQueue, RETRY_MS, whenWorkingFrom } from "./server/answers";
+import { GivenAnswers, whenWorkingFrom } from "./server/answers";
 import { handleGetAttention, handleGetDashboard, handleListFolders, handleMarkPanelOpened, handleSetHistoryFolder } from "./server/dashboard";
 import { handleInstallLauncher, handleLauncherStatus } from "./server/launcher";
 import { handleCanOpenOnHost, handleOpenDeliverable, handlePreviewDeliverable, handleReadDeliverablePiece } from "./server/open";
@@ -8,7 +8,6 @@ import { handleInstallSkill, handleReadSkill, handleSkillStatus, repairSkill } f
 import { attachProgressTools, handleToolsStatus } from "./server/tool";
 import { handleDismissWhatsNew, handleGetWhatsNew } from "./server/whats-new";
 import {
-  cancelAnswer,
   canOpenOnHost,
   dismissWhatsNew,
   getAttention,
@@ -31,22 +30,11 @@ import {
 import { answerSettings, displaySettings, questionSettings } from "./shared/settings";
 
 export default function contribute(server: PluginServerContext) {
-  const answers = new AnswerQueue(whenWorkingFrom(server.registerSettings(answerSettings)));
+  const answers = new GivenAnswers(whenWorkingFrom(server.registerSettings(answerSettings)));
   server.handle(getDashboard, (input, context) => handleGetDashboard(input, context, answers));
-  server.handle(sendAnswer, async ({ answer, now, ...target }, { paseo }) => {
-    answers.capture(paseo);
-    return { result: await answers.send(target, answer, now) };
-  });
-  server.handle(cancelAnswer, async (target) => {
-    await answers.cancel(target);
-    return {};
-  });
-  server.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
-    answers.capture(paseo);
-    await answers.turnEnded(agent.id, outcome.kind);
-  });
+  server.handle(sendAnswer, async ({ answer, ...target }, { paseo }) => ({ result: await answers.send(paseo, target, answer) }));
+  server.addHook("agent.turn.after", ({ agent, outcome }) => answers.turnEnded(agent.id, outcome.kind));
   server.addHook("agent.archive.after", ({ agent }) => answers.agentGone(agent.id));
-  const retry = setInterval(() => void answers.retry().catch(() => {}), RETRY_MS);
   server.handle(getAttention, handleGetAttention);
   server.handle(markPanelOpened, handleMarkPanelOpened);
   server.handle(getLauncherStatus, handleLauncherStatus);
@@ -70,8 +58,5 @@ export default function contribute(server: PluginServerContext) {
   attachProgressTools(server);
   server.registerSettings(displaySettings);
   const mirror = mirrorQuestionMode(server.registerSettings(questionSettings));
-  return () => {
-    clearInterval(retry);
-    return mirror.stop();
-  };
+  return () => mirror.stop();
 }

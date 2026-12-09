@@ -55,9 +55,6 @@ export interface ProgressMessages {
   youSent: string;
   choiceQueued: string;
   answerQueued: string;
-  answerHeld: string;
-  sendNow: string;
-  discard: string;
   answers: string;
   whenWorking: string;
   whenWorkingChoices: Record<WhenWorking, { label: string; hint: string }>;
@@ -196,10 +193,7 @@ export interface ProgressMessages {
   sendChoiceToAgent: (id: string, letter: string) => string;
   sentAnswer: (id: string) => string;
   queuedAnswer: (id: string) => string;
-  heldAnswer: (id: string) => string;
-  sendNowAnswer: (id: string) => string;
-  discardAnswer: (id: string) => string;
-  cancelFailure: (id: string) => string;
+  failedAnswer: (id: string) => string;
   sendClosed: (id: string) => string;
   ownAnswer: (id: string) => string;
   sendOwnAnswer: (id: string) => string;

@@ -160,7 +160,7 @@ test("the user's own answer goes to the server for the question it's about", asy
   assert.deepEqual(JSON.parse(JSON.stringify(f.requests)), [
     {
       name: "progress.answer.send",
-      input: { workspaceId: "w", workspaceDirectory: "/repo", questionId: "Q2", askedAt: question.askedAt, answer: { words: "Bigger, please" }, now: false },
+      input: { workspaceId: "w", workspaceDirectory: "/repo", questionId: "Q2", askedAt: question.askedAt, answer: { words: "Bigger, please" } },
     },
   ]);
   assert.equal(f.closed(), 1);
@@ -171,7 +171,7 @@ test("a draft is kept until the server has the answer", async () => {
   for (const [result, kept] of [
     ["sent", ""],
     ["queued", ""],
-    ["held", ""],
+    ["failed", "Words"],
     ["gone", "Words"],
     ["closed", "Words"],
   ]) {

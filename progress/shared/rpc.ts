@@ -56,16 +56,8 @@ const answerTarget = z.object({
 // Answers an open question: the agent that asked gets it, now or when its turn ends.
 export const sendAnswer = defineRpc({
   name: "progress.answer.send",
-  // `now` skips the wait for the agent's turn to end.
-  input: answerTarget.extend({ answer: answerSchema, now: z.boolean().optional() }),
+  input: answerTarget.extend({ answer: answerSchema }),
   output: z.object({ result: z.custom<SendResult>() }),
-});
-
-// Takes back an answer that hasn't gone out.
-export const cancelAnswer = defineRpc({
-  name: "progress.answer.cancel",
-  input: answerTarget,
-  output: z.object({}),
 });
 
 // Records that the Progress panel was opened, so the "Progress" pill goes away for good.

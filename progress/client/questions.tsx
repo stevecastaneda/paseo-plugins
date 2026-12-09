@@ -402,7 +402,7 @@ export function QuestionDetail({
           onSent={onSent}
         />
       ) : null}
-      {!question.answer && question.given ? <GivenAnswerRow colors={colors} button={button} question={question} workspaceId={workspaceId} root={root} /> : null}
+      {!question.answer && question.given ? <GivenAnswerRow colors={colors} question={question} /> : null}
       {question.background ? <Markdown>{question.background}</Markdown> : null}
       <AttachmentList colors={colors} attachments={questionAttachments(question)} root={root} onOpen={onOpenAttachment} />
       <Text style={{ color: colors.foregroundMuted, fontSize: 11, lineHeight: 16 }}>
