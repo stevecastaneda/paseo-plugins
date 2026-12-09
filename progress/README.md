@@ -2,7 +2,7 @@
 
 # Progress
 
-A plugin for Paseo 0.16 and later that gives each Paseo workspace a live progress dashboard. Agents record progress with the Progress tools Paseo hands them, or with the `paseo-progress` command. Each change adds one line to the worktree's progress file. That file lives outside the repo, so git never sees it. The **Progress** panel draws the dashboard from that file and updates by itself.
+A plugin for Paseo 0.17.1 and later that gives each Paseo workspace a live progress dashboard. Agents record progress with the Progress tools Paseo hands them, or with the `paseo-progress` command. Each change adds one line to the worktree's progress file. That file lives outside the repo, so git never sees it. The **Progress** panel draws the dashboard from that file and updates by itself.
 
 <img src="images/1-panel.png" alt="The Progress panel in Explorer" width="440">
 
@@ -102,6 +102,8 @@ Progress hands agents a tool for each common command, so recording progress need
 | `progress_finish`          | `finish`                                                                  |
 | `paseo_progress`           | Any command, given as the list of words you'd type after `paseo-progress` |
 
+Progress also adds a short note to each chat's instructions saying when to keep the dashboard: for a job of more than about five steps or 30 minutes, or one that makes files for you to look at, and not for answers, lookups or small edits. Only chats that get the tools get the note, so it needs **Enable Paseo tools** on. Helpers hidden from your tabs don't get it.
+
 Each tool runs the command inside the plugin, so it checks the same things and answers with the same words. Statuses and deliverable kinds are listed in the tool, so an agent can't send one the command doesn't know. Paths are relative to the agent's folder, like the command run there. Claude Code shows them as `mcp__paseo__progress_show` and so on, and holds them back until the agent searches for them. The skill tells agents to search.
 
 In the chat, a Progress tool call shows as one line of what it recorded, like "Added T01: Export button (30m)", beside the Progress icon. While the call runs, the line says what the tool is doing, like "Adding ticket…". A failed call shows its error in red. Tap the line to see everything the tool returned, such as the dashboard text from `progress_show`.
@@ -189,6 +191,10 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 - Stale warnings and overdue times use the daemon host's clock.
 
 ## Changelog
+
+### 1.21.0
+
+- [New] **Agents know when to use Progress.** The tools didn't say when to use them, and Claude Code shows only their names until an agent loads one, so long jobs often went unrecorded. Progress now adds a short note to each chat's instructions: keep the dashboard for a job of more than about five steps or 30 minutes, or one that makes files for you to look at, and skip it for answers, lookups and small edits. Only chats that get the tools get the note. Start a new chat or reload one to give it the note. Needs Paseo 0.17.1 or later, the first version that lets plugins add instructions. If you use Codex, update it to 0.121 or later. Older versions of Codex won't start or reopen a chat that has instructions from a plugin.
 
 ### 1.20.3
 

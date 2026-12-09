@@ -225,8 +225,30 @@ const tools: Record<ProgressToolName, Tool> = {
 
 export const progressTools: AgentToolDefinition[] = PROGRESS_TOOL_NAMES.map((name) => ({ name, ...tools[name] }));
 
+// The tools alone don't say when to use them, and Claude Code shows only their
+// names until an agent loads one, so long jobs often went unrecorded. This
+// note says when, in the agent's own instructions.
+export const PROGRESS_PROMPT = [
+  "The user follows your work on the Progress panel in Paseo; it is how they can tell what you are doing.",
+  "When a job takes more than about five steps or 30 minutes, or makes files for them to look at, keep it there with the progress_* tools:",
+  "progress_start when the job begins, progress_ticker on each new step,",
+  "progress_deliverable_add as each file is made, and progress_finish with a one-line outcome at the end.",
+  "Skip it for answers, lookups and small edits. If you were started for part of a larger job, follow that job's instructions on who keeps the panel.",
+].join(" ");
+
 export function attachProgressTools(server: PluginServerContext): void {
-  server.addHook("agent.open.before", async ({ request }) => ({ ...request, tools: [...request.tools, ...progressTools] }));
+  server.addHook("agent.open.before", async ({ request }, { paseo }) => ({
+    ...request,
+    tools: [...request.tools, ...progressTools],
+    ...((await getsNote(request, paseo)) ? { appendSystemPrompt: [...(request.appendSystemPrompt ?? []), PROGRESS_PROMPT] } : {}),
+  }));
+}
+
+// Helpers hidden from tabs and history-only opens run no job of their own. An
+// agent that won't get the tools (Enable Paseo tools off) can't follow the note.
+async function getsNote(request: { background?: boolean; purpose?: string }, paseo: PluginHandlerContext["paseo"]): Promise<boolean> {
+  if (request.background || request.purpose !== "interactive") return false;
+  return (await toolsState(paseo).catch(() => "off")) === "on";
 }
 
 // Tools reach agents only while the host's "Enable Paseo tools" setting is on,

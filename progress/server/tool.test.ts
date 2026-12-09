@@ -11,7 +11,7 @@ import type { AgentToolContext, PluginServerContext, PluginSessionOpenRequest } 
 import type { z } from "zod";
 import { PROGRESS_TOOL_NAMES } from "../shared/tools.ts";
 import { readProgress } from "./progress-file.ts";
-import { ANSWER_NOTE, attachProgressTools, progressTools, toolsState } from "./tool.ts";
+import { ANSWER_NOTE, attachProgressTools, PROGRESS_PROMPT, progressTools, toolsState } from "./tool.ts";
 
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
@@ -188,8 +188,8 @@ test("an agent can't install the launcher through the tools, anywhere, so it can
   await assert.rejects(access(join(HOME, ".local", "bin", "paseo-progress")), { code: "ENOENT" });
 });
 
-function sessionOpen(request: Partial<PluginSessionOpenRequest>) {
-  let hook: ((input: { request: PluginSessionOpenRequest }) => Promise<unknown>) | undefined;
+function sessionOpen(request: Partial<PluginSessionOpenRequest>, host: unknown = paseo({ injectIntoAgents: true })) {
+  let hook: ((input: { request: PluginSessionOpenRequest }, context: { paseo: unknown }) => Promise<unknown>) | undefined;
   attachProgressTools({
     addHook: (name: string, handler: typeof hook) => {
       assert.equal(name, "agent.open.before");
@@ -197,21 +197,24 @@ function sessionOpen(request: Partial<PluginSessionOpenRequest>) {
       return () => {};
     },
   } as unknown as PluginServerContext);
-  return hook!({
-    request: {
-      agentId: "a",
-      workspaceId: "w",
-      provider: "claude",
-      cwd: "/w",
-      reason: "create",
-      purpose: "interactive",
-      title: null,
-      labels: {},
-      env: {},
-      mcpServers: {},
-      ...request,
-    } as PluginSessionOpenRequest,
-  });
+  return hook!(
+    {
+      request: {
+        agentId: "a",
+        workspaceId: "w",
+        provider: "claude",
+        cwd: "/w",
+        reason: "create",
+        purpose: "interactive",
+        title: null,
+        labels: {},
+        env: {},
+        mcpServers: {},
+        ...request,
+      } as PluginSessionOpenRequest,
+    },
+    { paseo: host },
+  );
 }
 
 test("every agent gets the Progress tools, after the ones already in the request", async () => {
@@ -276,4 +279,31 @@ test("the panel learns whether agents get the tools from the host's Enable Paseo
   assert.equal(await toolsState(paseo({ injectIntoAgents: true })), "on");
   assert.equal(await toolsState(paseo({ enabled: true, injectIntoAgents: false })), "off");
   assert.equal(await toolsState(paseo({ enabled: false, injectIntoAgents: true })), "off", "Paseo's tools themselves are off");
+});
+
+test("agents with a job of their own get the note on when to use Progress, after notes already there", async () => {
+  const opened = (await sessionOpen({ tools: [], appendSystemPrompt: ["earlier"] })) as PluginSessionOpenRequest;
+  assert.deepEqual(opened.appendSystemPrompt, ["earlier", PROGRESS_PROMPT]);
+  const first = (await sessionOpen({ tools: [] })) as PluginSessionOpenRequest;
+  assert.deepEqual(first.appendSystemPrompt, [PROGRESS_PROMPT]);
+  for (const tool of ["progress_start", "progress_ticker", "progress_deliverable_add", "progress_finish"]) {
+    assert.match(PROGRESS_PROMPT, new RegExp(tool));
+  }
+});
+
+test("with Enable Paseo tools off, or its setting unreadable, agents get no note to use tools they won't have", async () => {
+  const off = (await sessionOpen({ tools: [] }, paseo({ injectIntoAgents: false }))) as PluginSessionOpenRequest;
+  assert.equal(off.appendSystemPrompt, undefined);
+  const broken = { config: { get: async () => Promise.reject(new Error("no config")) } };
+  const unread = (await sessionOpen({ tools: [], appendSystemPrompt: ["earlier"] }, broken)) as PluginSessionOpenRequest;
+  assert.deepEqual(unread.appendSystemPrompt, ["earlier"]);
+  assert.equal(unread.tools.length, progressTools.length);
+});
+
+test("helpers hidden from tabs and history-only opens get the tools but no note", async () => {
+  for (const request of [{ background: true }, { purpose: "history" as const }]) {
+    const opened = (await sessionOpen({ tools: [], ...request })) as PluginSessionOpenRequest;
+    assert.equal(opened.appendSystemPrompt, undefined, JSON.stringify(request));
+    assert.equal(opened.tools.length, progressTools.length);
+  }
 });
