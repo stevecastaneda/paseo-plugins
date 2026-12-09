@@ -109,6 +109,7 @@ export interface ProgressMessages {
   openRest: string;
   downloadRest: string;
   open: string;
+  download: string;
   openDefault: string;
   downloadLabel: string;
   back: string;

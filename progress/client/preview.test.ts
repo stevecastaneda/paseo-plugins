@@ -329,3 +329,64 @@ test("a PDF shows how much of it has arrived while it loads", () => {
   assert.ok(pdf.text.includes("Loading PDF, 40%"));
   assert.equal(pdf.frame, undefined);
 });
+
+const onOpenOnHost = () => {};
+
+// The preview's Open button for a Markdown file, from a desktop app named `client`
+// whose daemon is named `host`, answers in `rttMs`, and can open files or not.
+function openButton(client: string, host: string, rttMs: number, canOpen = false): Element | undefined {
+  let messages: unknown;
+  const h = clientHarness(
+    directory,
+    {
+      react: {
+        ...React,
+        useState: (initial: unknown) => [initial, () => {}],
+        useRef: (current: unknown) => ({ current }),
+        useEffect: () => {},
+        useMemo: (make: () => unknown) => make(),
+        useContext: () => ({ locale: "en", messages }),
+      },
+      "react-native": { Platform: { OS: "web" }, useWindowDimensions: () => ({ width: 1200, height: 800 }), View: "View", Text: "Text" },
+      "@tanstack/react-query": {
+        useQueryClient: () => ({ setQueryData() {} }),
+        useQuery: ({ queryKey }: { queryKey: unknown[] }) =>
+          queryKey[1] === "host-link"
+            ? { data: { canOpen, rttMs, device: host } }
+            : queryKey[1] === "preview"
+              ? { isPending: false, data: { kind: "markdown", markdown: "# Notes", bytes: 7, truncated: false } }
+              : {},
+      },
+      "@getpaseo/plugin/client": { useRpc: () => async () => ({}) },
+      "@getpaseo/plugin/client/ui": { Icon: () => null, ScrollView: "ScrollView", Markdown: () => null, useToast: () => ({}), copyText: async () => {} },
+    },
+    { paseoDesktop: { deviceName: client } },
+  );
+  messages = h.load("client/i18n.ts").messagesFor("en");
+  const { PreviewContent } = h.load("client/preview.tsx");
+  const preview = PreviewContent({
+    colors: { surface0: "#000000", surface1: "#000000" },
+    attachment: { ref: "D1", title: "Notes", path: "docs/notes.md" },
+    workspaceId: "w",
+    workspaceDirectory: "/w",
+    fullScreen: false,
+    leftFullScreen: false,
+    onFullScreen() {},
+    onLong() {},
+    onOpenOnHost,
+    onCopyPath() {},
+    onOpenEntry() {},
+  });
+  return findElement(preview, (props) => props.onPress === onOpenOnHost);
+}
+
+test("from another computer the button says Download; on the daemon's own computer it says Open", () => {
+  const remote = openButton("laptop", "steve-dev", 90);
+  assert.equal(remote?.props.label, "Download");
+  assert.equal(remote?.props.icon, "Download");
+  assert.equal(remote?.props.accessibilityLabel, "Download to this computer");
+  const here = openButton("studio", "studio", 2, true);
+  assert.equal(here?.props.label, "Open");
+  assert.equal(here?.props.icon, "ExternalLink");
+  assert.equal(openButton("steve-dev", "steve-dev", 2), undefined, "hidden on a daemon's computer that can't open files");
+});

@@ -292,8 +292,8 @@ export function PreviewContent({
         {canOpen && preview.data?.kind !== "outside" ? (
           <DialogButton
             colors={colors}
-            icon="ExternalLink"
-            label={m.open}
+            icon={willDownload ? "Download" : "ExternalLink"}
+            label={willDownload ? m.download : m.open}
             accessibilityLabel={willDownload ? m.downloadLabel : m.openDefault}
             onPress={onOpenOnHost}
           />
