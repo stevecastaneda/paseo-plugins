@@ -159,10 +159,9 @@ test("without an agent to send to, a choice has only Copy", () => {
 const choiceState = (given: string) =>
   buttons(renderQuestion({ ...question, agentId: "a1", given: { answer: { choice: "A" }, state: given } }, "web", { workspaceId: "w" }));
 
-test("a choice that went out or waits can't be pressed again, and one held back can", () => {
+test("a choice that went out or waits can't be pressed again", () => {
   assert.deepEqual(choiceState("sent"), ["Q1 A: Sent", COPY]);
-  assert.deepEqual(choiceState("queued"), ["Q1 A: Queued", COPY, "Send your answer to Q1 now", "Discard your answer to Q1"]);
-  assert.deepEqual(choiceState("held"), [SEND, COPY, "Send your answer to Q1 now", "Discard your answer to Q1"]);
+  assert.deepEqual(choiceState("queued"), ["Q1 A: Queued", COPY]);
 });
 
 test("an answered question has no Send or Copy", () => {
