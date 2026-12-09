@@ -16,10 +16,10 @@ import { useProgressLanguage } from "./language";
 type Colors = PluginButtonContentProps["theme"]["colors"];
 type Question = Dashboard["questions"]["open"][number];
 
-// On desktop, Paseo caps the popover at 440px and scrolls all of it, padding included. The
-// list scrolls on its own below that cap so Open Progress stays in view.
-const LIST_MAX_HEIGHT = 340;
-const HEADER_GAP = 12;
+// Since Paseo 0.20 a popover is a bare canvas, at most 440px tall on desktop and 80% of the
+// screen in a phone's sheet, with no scroll view or padding of its own. The list scrolls
+// between the question header and Open Progress, and each part brings its own padding.
+const PAD = 12;
 const TOUCH_TARGET = 44;
 
 // Paseo unmounts the popover when it closes, so reopening comes back to where the user was.
@@ -52,14 +52,13 @@ export function AttentionPopover(props: PluginButtonContentProps & { openPanel()
     onPreview: (attachment) => setPreviewing({ attachment, group: galleryFiles(group.current) }),
   });
   return (
-    <View style={{ width: 360, maxWidth: "100%", gap: 8 }}>
+    <View style={{ width: 360, maxWidth: "100%", flex: 1, minHeight: 0 }}>
       {dashboard ? (
         <AttentionList
           colors={colors}
           dashboard={dashboard}
           workspaceId={workspaceId}
           root={root}
-          compact={layout.compact}
           touch={touch}
           onSurface1={onSurface1}
           onCopy={async (question, letter) => {
@@ -74,7 +73,7 @@ export function AttentionPopover(props: PluginButtonContentProps & { openPanel()
           }}
         />
       ) : (
-        <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>
+        <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18, padding: PAD }}>
           {query.error ? m.readProgressError(errorText(query.error, m.unknownError)) : m.loading}
         </Text>
       )}
@@ -85,7 +84,7 @@ export function AttentionPopover(props: PluginButtonContentProps & { openPanel()
         context={{ workspaceId, workspaceDirectory: root }}
         root={previewing ? { kind: "preview", ...previewing, fullScreen: false } : null}
       />
-      <View style={{ paddingTop: touch ? 12 : 8, borderTopWidth: 1, borderTopColor: colors.border }}>
+      <View style={{ paddingHorizontal: PAD, paddingTop: touch ? 12 : 8, paddingBottom: PAD, borderTopWidth: 1, borderTopColor: colors.border }}>
         {/* A full 44pt touch target on phones; desktop keeps the compact button. */}
         <PressScale
           accessibilityRole="button"
@@ -134,13 +133,11 @@ function useFocusComposerOnClose(agentId: string | null, pillTitle: string | nul
   );
 }
 
-// On a phone the popover is a sheet that already scrolls, and sizes itself to
-// whichever scroll view reports last. Paseo 0.10.1 turns a ScrollView inside it
-// into one of those, so a short list would shrink the sheet to its title.
-function List({ compact, maxHeight, surface, children }: { compact: boolean; maxHeight: number; surface: string; children: React.ReactNode }) {
+// Hugs a short question and shrinks to the room left under the popover's cap, on desktop
+// and in a phone's sheet alike.
+function List({ surface, children }: { surface: string; children: React.ReactNode }) {
   const [moreBelow, setMoreBelow] = useState(false);
   const size = useRef({ viewport: 0, content: 0, offset: 0 });
-  if (compact) return <View style={{ gap: 12 }}>{children}</View>;
   // Always set: the content and viewport sizes can arrive in one batch, so a check against
   // this render's `moreBelow` would drop the second answer and leave a fade over a short list.
   const measure = (next: Partial<typeof size.current>) => {
@@ -148,10 +145,10 @@ function List({ compact, maxHeight, surface, children }: { compact: boolean; max
     setMoreBelow(s.offset + s.viewport < s.content - 1);
   };
   return (
-    <View style={{ position: "relative" }}>
+    <View style={{ position: "relative", flex: 1, minHeight: 0 }}>
       <ScrollView
-        style={{ maxHeight }}
-        contentContainerStyle={{ gap: 12 }}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: PAD, gap: 12 }}
         scrollEventThrottle={16}
         onLayout={(event) => measure({ viewport: event.nativeEvent.layout.height })}
         onContentSizeChange={(_, height) => measure({ content: height })}
@@ -182,7 +179,6 @@ export function AttentionList({
   dashboard,
   workspaceId,
   root,
-  compact,
   touch,
   onSurface1,
   onCopy,
@@ -194,7 +190,6 @@ export function AttentionList({
   workspaceId: string;
   // The worktree root the attachments' paths are relative to.
   root: string;
-  compact: boolean;
   touch: boolean;
   onSurface1: boolean;
   onCopy(question: Question, letter: string): void;
@@ -212,7 +207,7 @@ export function AttentionList({
   const question: Question | undefined = open[index];
   // The last question can be answered while the popover is open.
   if (!question && !dashboard.stuck.length) {
-    return <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>{m.nothingNeedsYou}</Text>;
+    return <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18, padding: PAD }}>{m.nothingNeedsYou}</Text>;
   }
   const show = (target: Question) => {
     shownQuestions.set(workspaceId, target.id);
@@ -227,9 +222,9 @@ export function AttentionList({
   const stepping = open.length > 1;
   const position = m.questionPosition(open.length);
   return (
-    <View style={{ gap: HEADER_GAP }}>
+    <View style={{ flex: 1, minHeight: 0 }}>
       {stepping ? (
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: PAD, paddingTop: PAD }}>
           <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] }}>
             {position[0]}
             <Text style={{ color: colors.foreground, fontWeight: "600" }}>{index + 1}</Text>
@@ -241,12 +236,7 @@ export function AttentionList({
           </View>
         </View>
       ) : null}
-      <List
-        key={question?.id}
-        compact={compact}
-        surface={onSurface1 ? colors.surface1 : colors.surface0}
-        maxHeight={stepping ? LIST_MAX_HEIGHT - stepSize(touch) - HEADER_GAP : LIST_MAX_HEIGHT}
-      >
+      <List key={question?.id} surface={onSurface1 ? colors.surface1 : colors.surface0}>
         {question ? (
           <View style={{ gap: 6 }}>
             <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>

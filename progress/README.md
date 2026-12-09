@@ -190,6 +190,10 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 
 ## Changelog
 
+### 1.20.4
+
+- [Fixed] **The pill's popover has room around its text and scrolls on phones again.** Since Paseo 0.20, the text in the popover touched its edges, and on a phone a long question was cut off with no way to scroll to its choices. The question now scrolls between the question count and **Open Progress**, which stay in place, and uses the full height Paseo gives the popover.
+
 ### 1.20.3
 
 - [Fixed] **Your own skill links stay.** If `paseo-progress` is a link to your own skills folder, such as one in a dotfiles repo, Progress now leaves it alone. Before, it replaced the link with a copy each time it loaded. It still replaces the links that earlier versions made into the plugin.
