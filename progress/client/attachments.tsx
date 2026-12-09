@@ -1,12 +1,15 @@
 import { openExternalUrl, type PluginWorkspacePanelProps, useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, Markdown, useToast } from "@getpaseo/plugin/client/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import React, { createRef, type RefObject } from "react";
 import { Platform, Text, View } from "react-native";
 import { type Attachment, attachmentIcon, canPreview, isFolder, isPage, opensOnHost, shortName } from "../shared/attachments";
 import { localLinkTarget } from "../shared/markdown";
 import { errorText } from "./errors";
 import { PressableRow } from "./row";
-import { openDeliverable } from "../shared/rpc";
+import { canOpenOnHost, openDeliverable, readDeliverablePiece } from "../shared/rpc";
+import { clientDevice, downloads, hostLinkQuery } from "./host-link";
+import { browser, type FileBlob, loadPieces } from "./pieces";
 import { useProgressLanguage } from "./language";
 
 export { type Attachment, attachmentIcon, deliverableAttachment, questionAttachments, shortName, ticketSourceAttachment } from "../shared/attachments";
@@ -47,6 +50,9 @@ export function useAttachmentOpener({
   const { messages: m } = useProgressLanguage();
   const toast = useToast();
   const openOnHostRpc = useRpc(openDeliverable);
+  const checkHost = useRpc(canOpenOnHost);
+  const readPiece = useRpc(readDeliverablePiece);
+  const queryClient = useQueryClient();
   async function copyPath(attachment: Attachment, prefix = "") {
     try {
       await copyText(absolutePath(attachment.path!, workspaceDirectory));
@@ -55,12 +61,46 @@ export function useAttachmentOpener({
       toast.error(m.copyPathFailure);
     }
   }
-  async function openOnHost(attachment: Attachment) {
+  // From another computer the file comes over and is downloaded there: the
+  // host's default app would open it on a screen nobody is looking at.
+  async function download(attachment: Attachment) {
+    toast.show(m.downloading);
+    try {
+      const blob = await loadPieces({
+        bytes: null,
+        mimeType: "application/octet-stream",
+        readPiece: (offset) => readPiece({ workspaceId, workspaceDirectory, ref: attachment.ref, offset }),
+      });
+      saveBlob(blob, fileName(attachment));
+      toast.show(m.downloaded(attachment.title), { variant: "success" });
+    } catch (error) {
+      // The path is on the other computer, so it isn't copied.
+      toast.error(errorText(error, m.openFailure));
+    }
+  }
+  async function openHere(attachment: Attachment) {
     try {
       await openOnHostRpc({ workspaceId, workspaceDirectory, ref: attachment.ref });
       toast.show(m.opened(attachment.title), { variant: "success" });
     } catch (error) {
       await copyPath(attachment, `${errorText(error, m.openFailure)}. `);
+    }
+  }
+  async function openOnHost(attachment: Attachment) {
+    // The phone apps open it on the host, as they always have.
+    if (Platform.OS !== "web") return openHere(attachment);
+    // A second press while the first still runs would load the whole file again.
+    const key = `${workspaceId}\n${attachment.ref}`;
+    if (opening.has(key)) return;
+    opening.add(key);
+    try {
+      // Measured again now: the preview's measurement may have run while its
+      // pieces filled the same link, which looks like another computer.
+      const link = await queryClient.fetchQuery({ ...hostLinkQuery(workspaceId, workspaceDirectory, checkHost), staleTime: 0 }).catch(() => null);
+      if (downloads(link, clientDevice(), Platform.OS)) await download(attachment);
+      else await openHere(attachment);
+    } finally {
+      opening.delete(key);
     }
   }
   async function open(attachment: Attachment) {
@@ -83,6 +123,29 @@ export function useAttachmentOpener({
     else await copyPath(attachment, `${m.openRefused}. `);
   }
   return { open, openOnHost, copyPath };
+}
+
+// Deliverables whose Open is still running, by workspace and reference.
+const opening = new Set<string>();
+
+function fileName(attachment: Attachment): string {
+  return attachment.path?.split(/[\\/]/).filter(Boolean).pop() ?? attachment.title;
+}
+
+// The plugin compiles without the DOM's types.
+type Anchor = { href: string; download: string; rel: string; click(): void };
+type Page = { document: { createElement(tag: "a"): Anchor } };
+
+// Hands the bytes to the browser or the desktop app as a download named `name`.
+function saveBlob(blob: FileBlob, name: string) {
+  const url = browser.URL.createObjectURL(blob);
+  const anchor = (globalThis as unknown as Page).document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.rel = "noopener";
+  anchor.click();
+  // The download holds its own copy by then; a minute covers a slow start.
+  setTimeout(() => browser.URL.revokeObjectURL(url), 60_000);
 }
 
 export const ATTACHMENT_ROW = { gap: 2, paddingVertical: 3, lineHeight: 17 };

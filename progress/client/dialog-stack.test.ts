@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import * as ReactQuery from "@tanstack/react-query";
 import * as React from "react";
 import { clientHarness } from "../../test-support/client-harness.mjs";
 
@@ -35,6 +36,8 @@ function dialogHarness() {
       useContext: () => ({ locale: "en", messages }),
     },
     "@getpaseo/plugin/client": { useRpc: () => async () => ({}) },
+    // Open asks the query client where the host is; these tests never press it.
+    "@tanstack/react-query": { ...ReactQuery, useQueryClient: () => ({}) },
     "@getpaseo/plugin/client/ui": {
       Modal: Object.assign(() => null, { Content: () => null }),
       Icon: () => null,

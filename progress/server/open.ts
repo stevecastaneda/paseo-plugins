@@ -168,14 +168,24 @@ function tooLarge(path: string, size: number): string {
   return `${path} is ${Math.round(size / 1024 / 1024)} MB, too large to preview.`;
 }
 
+// A file Open would hand to the default app, sent whole to another computer
+// (the desktop or web app connected through Paseo's relay) instead.
+export const DOWNLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
+
+// A piece of a video or PDF for the preview, or of any file Open would open,
+// for Open from another computer.
 export async function readDeliverablePiece(at: DashboardAt, id: string, offset: number): Promise<{ data: string; bytes: number }> {
   const { path, realTarget } = await resolveAttachment(at, id, "previewed");
   const kind = previewKind(realTarget);
-  if (!isPieced(kind)) throw new Error(`${path} isn't a video or PDF.`);
+  // Checked before opening it, so a folder or a pipe named like a file is never read.
+  if ((!isPieced(kind) && !opensOnHost(realTarget)) || !(await stat(realTarget)).isFile())
+    throw new Error(`Progress opens only images, video, audio, PDFs and text files, not ${path}`);
   const file = await openToRead(realTarget);
   try {
     const { size } = await file.stat();
-    if (size > PIECED_LIMIT_BYTES[kind]) throw new Error(tooLarge(path, size));
+    // The preview refuses a video or PDF over its own limit before asking for any
+    // piece, so this limit is the one for Open from another computer.
+    if (size > DOWNLOAD_LIMIT_BYTES) throw new Error(`${path} is ${Math.round(size / 1024 / 1024)} MB, too large to download.`);
     const length = Math.max(0, Math.min(PIECE_BYTES, size - offset));
     if (!length) return { data: "", bytes: size };
     const { buffer, bytesRead } = await file.read({ buffer: Buffer.alloc(length), position: offset });
@@ -200,6 +210,17 @@ export async function handleOpenDeliverable(input: { workspaceId: string; worksp
   return openDeliverable(panelDashboardAt(input), input.ref, hostOpener(process.platform, process.env));
 }
 
+// The host's computer name, written the way the Paseo desktop app gives its own
+// to the page (paseoDesktop.deviceName), so a client can tell it's on another computer.
+export function deviceName(name = hostname()): string {
+  return (
+    name
+      .replace(/\.local$/i, "")
+      .trim()
+      .slice(0, 120) || "Desktop"
+  );
+}
+
 export async function handleCanOpenOnHost(_input: { workspaceId: string; workspaceDirectory: string }, _context: PluginHandlerContext) {
-  return { canOpen: canOpenFiles(process.platform, process.env) };
+  return { canOpen: canOpenFiles(process.platform, process.env), device: deviceName() };
 }

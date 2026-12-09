@@ -166,7 +166,9 @@ export const canOpenOnHost = defineRpc({
     workspaceId: z.string().min(1),
     workspaceDirectory: z.string().min(1),
   }),
-  output: z.object({ canOpen: z.boolean() }),
+  // `device`: the host's computer name, so a client can tell it's on another
+  // computer. Older hosts leave it out.
+  output: z.object({ canOpen: z.boolean(), device: z.string().optional() }),
 });
 
 // An image, text or Markdown file's contents, for the preview dialog.
@@ -189,6 +191,8 @@ export const previewDeliverable = defineRpc({
   ]),
 });
 
+// A piece of a video or PDF for the preview, or of any file Open would open,
+// for Open from another computer, as base64. `bytes` is the whole file's size.
 export const readDeliverablePiece = defineRpc({
   name: "progress.deliverable.piece",
   input: z.object({
