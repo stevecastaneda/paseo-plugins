@@ -194,7 +194,7 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 
 ### 1.21.0
 
-- [New] **Agents know when to use Progress.** The tools didn't say when to use them, and Claude Code shows only their names until an agent loads one, so long jobs often went unrecorded. Progress now adds a short note to each chat's instructions: keep the dashboard for a job of more than about five steps or 30 minutes, or one that makes files for you to look at, and skip it for answers, lookups and small edits. Only chats that get the tools get the note. Start a new chat or reload one to give it the note. Needs Paseo 0.17.1 or later, the first version that lets plugins add instructions.
+- [New] **Agents know when to use Progress.** The tools didn't say when to use them, and Claude Code shows only their names until an agent loads one, so long jobs often went unrecorded. Progress now adds a short note to each chat's instructions: keep the dashboard for a job of more than about five steps or 30 minutes, or one that makes files for you to look at, and skip it for answers, lookups and small edits. Only chats that get the tools get the note. Start a new chat or reload one to give it the note. Needs Paseo 0.17.1 or later, the first version that lets plugins add instructions. If you use Codex, update it to 0.121 or later. Older versions of Codex won't start or reopen a chat that has instructions from a plugin.
 
 ### 1.20.3
 
