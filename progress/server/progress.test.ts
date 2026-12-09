@@ -2,7 +2,8 @@
 // dashboard the panel would get.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, truncate, utimes, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { appendFile, lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rm, symlink, truncate, utimes, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -2001,6 +2002,35 @@ test("any file Open would open arrives in pieces, for Open from another computer
   await assert.rejects(readDeliverablePiece(w.dashboardAt, "D6", 0), refused, "a page's scripts would run where it's opened");
   await assert.rejects(readDeliverablePiece(w.dashboardAt, "D7", 0), refused, "so would an SVG's");
   await assert.rejects(readDeliverablePiece(w.dashboardAt, "D8", 0), refused, "a link named like a text file that points at a script");
+});
+
+test("a pipe named like a text file or a picture is refused at once, not waited on", { skip: process.platform === "win32" }, async (t) => {
+  const w = await screenshotRun(t);
+  await mkdir(join(w.directory, "docs"), { recursive: true });
+  const pipes = [join(w.directory, "docs", "notes.txt"), join(w.directory, "docs", "shot.png")];
+  for (const pipe of pipes) await promisify(execFile)("mkfifo", [pipe]);
+  await w.run("deliverable", "add", "Notes", "docs/notes.txt");
+  await w.run("deliverable", "add", "Shot", "docs/shot.png");
+  const promptly = async <T>(work: Promise<T>) => {
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("still waiting on the pipe after 2 s")), 2000);
+    });
+    try {
+      return await Promise.race([work, waited]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const refused = /docs\/(notes\.txt|shot\.png) isn't a file/;
+  try {
+    await assert.rejects(promptly(previewDeliverable(w.dashboardAt, "D1")), refused, "a text preview");
+    await assert.rejects(promptly(previewDeliverable(w.dashboardAt, "D2")), refused, "an image preview");
+    await assert.rejects(promptly(readDeliverablePiece(w.dashboardAt, "D1", 0)), /Progress opens only/, "a download");
+  } finally {
+    // A read still waiting on a pipe holds one of Node's few file threads until a writer comes.
+    for (const pipe of pipes) await open(pipe, constants.O_WRONLY | constants.O_NONBLOCK).then((file) => file.close(), () => {});
+  }
 });
 
 test("a PDF too large to preview still downloads, up to the download limit", async (t) => {
