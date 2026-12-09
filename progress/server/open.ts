@@ -1,6 +1,6 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { existsSync } from "node:fs";
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import nodePath, { delimiter, dirname, join, relative, resolve } from "node:path";
 import {
@@ -126,6 +126,8 @@ export async function previewDeliverable(at: DashboardAt, id: string): Promise<P
   const { path, realTarget, worktree } = resolved;
   const stats = await stat(realTarget);
   if (stats.isDirectory()) return { kind: "folder", ...(await listFolder(realTarget)) };
+  const notAFile = new Error(`${path} isn't a file, so it can't be previewed.`);
+  if (!stats.isFile()) throw notAFile;
   // A page opens in Paseo's own preview, in a tab.
   const kind = previewKind(realTarget);
   if (!kind || kind === "html") throw new Error(`${path} isn't an image, video, PDF or text file, so it can't be previewed.`);
@@ -134,23 +136,24 @@ export async function previewDeliverable(at: DashboardAt, id: string): Promise<P
     if (size > PIECED_LIMIT_BYTES[kind]) throw new Error(tooLarge(path, size));
     return kind === "video" ? { kind, mimeType: videoMimeType(realTarget)!, bytes: size } : { kind, bytes: size };
   }
-  if (kind === "text") {
-    // Read only what's shown, so a huge log doesn't load whole.
-    const file = await openToRead(realTarget);
-    try {
-      const { buffer, bytesRead } = await file.read({ buffer: Buffer.alloc(Math.min(size, MAX_PREVIEW_TEXT_BYTES)), position: 0 });
-      const bytes = buffer.subarray(0, bytesRead);
-      const truncated = size > MAX_PREVIEW_TEXT_BYTES;
-      if (textFormat(realTarget) === "plain") return { kind, text: previewText(bytes, truncated), bytes: size, truncated };
-      const where = { root: worktree, folder: dirname(resolve(worktree, path)), path: nodePath };
-      return { kind: "markdown", markdown: prepareMarkdown(bytes, truncated, where), bytes: size, truncated };
-    } finally {
-      await file.close();
+  if (kind !== "text" && size > MAX_PREVIEW_BYTES) throw new Error(tooLarge(path, size));
+  const file = await openToRead(realTarget);
+  if (!file) throw notAFile;
+  try {
+    if (kind !== "text") {
+      const data = await file.readFile();
+      return { kind, dataUri: `data:${imageMimeType(realTarget)};base64,${data.toString("base64")}`, bytes: size };
     }
+    // Read only what's shown, so a huge log doesn't load whole.
+    const { buffer, bytesRead } = await file.read({ buffer: Buffer.alloc(Math.min(size, MAX_PREVIEW_TEXT_BYTES)), position: 0 });
+    const bytes = buffer.subarray(0, bytesRead);
+    const truncated = size > MAX_PREVIEW_TEXT_BYTES;
+    if (textFormat(realTarget) === "plain") return { kind, text: previewText(bytes, truncated), bytes: size, truncated };
+    const where = { root: worktree, folder: dirname(resolve(worktree, path)), path: nodePath };
+    return { kind: "markdown", markdown: prepareMarkdown(bytes, truncated, where), bytes: size, truncated };
+  } finally {
+    await file.close();
   }
-  if (size > MAX_PREVIEW_BYTES) throw new Error(tooLarge(path, size));
-  const data = await readFile(realTarget);
-  return { kind, dataUri: `data:${imageMimeType(realTarget)};base64,${data.toString("base64")}`, bytes: size };
 }
 
 async function listFolder(target: string): Promise<{ entries: FolderEntry[]; truncated: boolean }> {
@@ -177,10 +180,10 @@ export const DOWNLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
 export async function readDeliverablePiece(at: DashboardAt, id: string, offset: number): Promise<{ data: string; bytes: number }> {
   const { path, realTarget } = await resolveAttachment(at, id, "previewed");
   const kind = previewKind(realTarget);
-  // Checked before opening it, so a folder or a pipe named like a file is never read.
-  if ((!isPieced(kind) && !opensOnHost(realTarget)) || !(await stat(realTarget)).isFile())
-    throw new Error(`Progress opens only images, video, audio, PDFs and text files, not ${path}`);
+  const refused = new Error(`Progress opens only images, video, audio, PDFs and text files, not ${path}`);
+  if (!isPieced(kind) && !opensOnHost(realTarget)) throw refused;
   const file = await openToRead(realTarget);
+  if (!file) throw refused;
   try {
     const { size } = await file.stat();
     // The preview refuses a video or PDF over its own limit before asking for any

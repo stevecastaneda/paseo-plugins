@@ -13,6 +13,7 @@
 // may be a link, which a cloned repo could commit to lead the change elsewhere.
 import { exec, execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import { appendFile, chmod, type FileHandle, lstat, mkdir, open, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, sep } from "node:path";
 import { promisify } from "node:util";
@@ -30,8 +31,14 @@ export function runCommandLine(line: string, { cwd = LAUNCH_FOLDER, ...options }
   return promisify(exec)(line, { ...options, cwd, encoding: "utf8" });
 }
 
-export function openToRead(path: string): Promise<FileHandle> {
-  return open(path, "r");
+// A regular file opened to read, or null for anything else. It never waits. Opening a
+// pipe that has no writer would hold one of Node's few file threads until one came.
+// Windows has no O_NONBLOCK, and no pipes inside a folder either.
+export async function openToRead(path: string): Promise<FileHandle | null> {
+  const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  if ((await file.stat()).isFile()) return file;
+  await file.close();
+  return null;
 }
 
 function stepsOf(folder: string, name: string): string[] {
