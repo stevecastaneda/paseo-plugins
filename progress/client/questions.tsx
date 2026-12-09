@@ -450,8 +450,9 @@ function SendOrCopy({ agentId, ...props }: AnswerButtonsProps & { agentId: strin
         button={button}
         icon={given === "sent" ? "Check" : given === "queued" ? "Clock" : "ArrowUp"}
         label={label}
-        accessibilityLabel={done ? `${question.id} ${letter}${m.colon}${label}` : m.sendChoiceToAgent(question.id, letter)}
-        disabled={done}
+        accessibilityLabel={
+          done ? `${question.id} ${letter}${m.colon}${label}. ${m.sendChoiceToAgent(question.id, letter)}` : m.sendChoiceToAgent(question.id, letter)
+        }
         onPress={() => {
           void send(question, { choice: letter });
           onSent();

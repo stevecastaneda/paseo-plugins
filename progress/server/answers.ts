@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { type Answer, answerMessage, answerSchema, ANSWER_STATES, type GivenAnswer, sameAnswer, type SendResult } from "../shared/answers.ts";
+import { type Answer, answerMessage, answerSchema, ANSWER_STATES, type GivenAnswer, type SendResult } from "../shared/answers.ts";
 import type { Dashboard, Question } from "../shared/dashboard.ts";
 import type { answerSettings } from "../shared/settings.ts";
 import { parseWorkspaceId } from "../shared/workspace.ts";
@@ -53,7 +53,6 @@ export class GivenAnswers {
       const message = question.agentId ? answerMessage(question, answer) : null;
       if (!question.agentId || !message) return "gone";
       const before = this.find(at, target);
-      if (before && sameAnswer(before.answer, answer)) return before.state;
       try {
         const agent = paseo.agents.ref(question.agentId);
         const found = await agent.refresh();

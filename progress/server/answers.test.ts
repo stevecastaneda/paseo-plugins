@@ -77,12 +77,12 @@ async function setup(t: TestContext, mode: "queue" | "now" = "queue") {
   };
 }
 
-test("an agent that isn't working gets the answer at once, and only once", async (t) => {
+test("an agent that isn't working gets the answer at once, and again when it's pressed again", async (t) => {
   const s = await setup(t);
   const queue = s.start();
   const target = await s.target();
   assert.deepEqual(await Promise.all([queue.send(target, { choice: "B" }), queue.send(target, { choice: "B" })]), ["sent", "sent"]);
-  assert.deepEqual(s.sends, [{ id: "a1", text: "Q1 B", options: { activeTurnBehavior: "queue" } }]);
+  assert.deepEqual(s.texts(), ["Q1 B", "Q1 B"]);
   assert.deepEqual(await s.given(queue), ["sent"]);
 });
 
