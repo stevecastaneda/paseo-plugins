@@ -13,6 +13,7 @@ import { FileChangedError, loadPieces } from "./pieces";
 import { PdfFrame } from "./pdf";
 import { videoRatio, VideoPlayer } from "./video";
 import { useProgressLanguage } from "./language";
+import { clientDevice, downloads, hostLinkQuery, openWorks } from "./host-link";
 
 type Colors = PluginWorkspacePanelProps["theme"]["colors"];
 
@@ -68,12 +69,9 @@ export function PreviewContent({
   const readPiece = useRpc(readDeliverablePiece);
   const checkHost = useRpc(canOpenOnHost);
   const queryClient = useQueryClient();
-  const canOpen =
-    useQuery({
-      queryKey: ["progress", "can-open", workspaceId],
-      queryFn: () => checkHost({ workspaceId, workspaceDirectory }),
-      staleTime: Infinity,
-    }).data?.canOpen === true && isHostOpenable(attachment);
+  const link = useQuery(hostLinkQuery(workspaceId, workspaceDirectory, checkHost)).data;
+  const canOpen = openWorks(link, clientDevice(), Platform.OS) && isHostOpenable(attachment);
+  const willDownload = downloads(link, clientDevice(), Platform.OS);
   const loadingKey = (target: Attachment) => ["progress", "preview-loading", workspaceId, target.ref, target.path];
   const previewQuery = (target: Attachment) => ({
     queryKey: ["progress", "preview", workspaceId, target.ref, target.path],
@@ -197,7 +195,7 @@ export function PreviewContent({
   const truncatedNote = (paddingTop: number) => (
     <Text style={{ color: colors.foregroundMuted, fontSize: 11, lineHeight: 16, paddingTop }}>
       {m.truncatedText}
-      {canOpen ? m.openRest : ""}
+      {canOpen ? (willDownload ? m.downloadRest : m.openRest) : ""}
     </Text>
   );
   const content = (
@@ -292,7 +290,13 @@ export function PreviewContent({
           />
         ) : null}
         {canOpen && preview.data?.kind !== "outside" ? (
-          <DialogButton colors={colors} icon="ExternalLink" label={m.open} accessibilityLabel={m.openDefault} onPress={onOpenOnHost} />
+          <DialogButton
+            colors={colors}
+            icon="ExternalLink"
+            label={m.open}
+            accessibilityLabel={willDownload ? m.downloadLabel : m.openDefault}
+            onPress={onOpenOnHost}
+          />
         ) : null}
       </View>
     </View>

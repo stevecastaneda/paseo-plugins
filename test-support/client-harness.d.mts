@@ -2,6 +2,8 @@
 export function clientHarness(
   pluginDirectory: string,
   modules?: Record<string, unknown>,
+  /** Extra browser globals, like `document`. */
+  globals?: Record<string, unknown>,
 ): {
   client: any;
   load(path: string): any;

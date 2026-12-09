@@ -19,6 +19,8 @@ import { defaultLauncherPath, installLauncher, launcherStatus, paseoCommands } f
 import { defaultSkillPaths, retiredSkillPaths, retireSkill, skillDocument, skillSource, skillStatus, syncSkill } from "./skill.ts";
 import {
   canOpenFiles,
+  deviceName,
+  DOWNLOAD_LIMIT_BYTES,
   hostOpener,
   MAX_FOLDER_ENTRIES,
   MAX_PREVIEW_BYTES,
@@ -1955,9 +1957,73 @@ test("a video previews as its type and size, then arrives in pieces", async (t) 
   assert.deepEqual(Buffer.concat([Buffer.from(first.data, "base64"), Buffer.from(second.data, "base64")]), clip);
   assert.deepEqual(await readDeliverablePiece(w.dashboardAt, "D1", clip.length), { data: "", bytes: clip.length }, "past the end is empty, not an error");
   await assert.rejects(previewDeliverable(w.dashboardAt, "D2"), /too large to preview/);
-  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D2", 0), /too large to preview/);
-  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D3", 0), /isn't a video or PDF/, "pieces are only for videos and PDFs");
+  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D2", 0), /huge\.mp4 is 200 MB, too large to download/);
   await assert.rejects(readDeliverablePiece(w.dashboardAt, "D9", 0), /No local deliverable D9/);
+});
+
+test("any file Open would open arrives in pieces, for Open from another computer; nothing else does", async (t) => {
+  const w = await screenshotRun(t);
+  await mkdir(join(w.directory, "docs", "shots.png"), { recursive: true });
+  const notes = Buffer.from("# Notes\n");
+  const voice = Buffer.alloc(PIECE_BYTES + 3, 5);
+  await writeFile(join(w.directory, "docs", "notes.md"), notes);
+  await writeFile(join(w.directory, "docs", "voice.m4a"), voice);
+  await writeFile(join(w.directory, "docs", "run.sh"), "echo hi\n");
+  await writeFile(join(w.directory, "docs", "page.html"), "<script>alert(1)</script>");
+  await writeFile(join(w.directory, "docs", "logo.svg"), "<svg><script>alert(1)</script></svg>");
+  await symlink(join(w.directory, "docs", "run.sh"), join(w.directory, "docs", "link.md"));
+  await writeFile(join(w.directory, "docs", "big.txt"), Buffer.alloc(0));
+  await truncate(join(w.directory, "docs", "big.txt"), DOWNLOAD_LIMIT_BYTES + 1);
+  await w.run("deliverable", "add", "Notes", "docs/notes.md");
+  await w.run("deliverable", "add", "Voice", "docs/voice.m4a");
+  await w.run("deliverable", "add", "Script", "docs/run.sh");
+  await w.run("deliverable", "add", "Shots", "docs/shots.png");
+  await w.run("deliverable", "add", "Big", "docs/big.txt");
+  await w.run("deliverable", "add", "Page", "docs/page.html");
+  await w.run("deliverable", "add", "Logo", "docs/logo.svg");
+  await w.run("deliverable", "add", "Link", "docs/link.md");
+  assert.deepEqual(await readDeliverablePiece(w.dashboardAt, "D1", 0), { data: notes.toString("base64"), bytes: notes.length });
+  const first = await readDeliverablePiece(w.dashboardAt, "D2", 0);
+  const second = await readDeliverablePiece(w.dashboardAt, "D2", PIECE_BYTES);
+  assert.deepEqual(Buffer.concat([Buffer.from(first.data, "base64"), Buffer.from(second.data, "base64")]), voice);
+  await assert.rejects(
+    readDeliverablePiece(w.dashboardAt, "D3", 0),
+    /opens only images, video, audio, PDFs and text files, not docs\/run.sh/,
+    "a script never leaves the host",
+  );
+  await assert.rejects(
+    readDeliverablePiece(w.dashboardAt, "D4", 0),
+    /opens only images, video, audio, PDFs and text files/,
+    "nor a folder named like a picture",
+  );
+  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D5", 0), /big\.txt is 200 MB, too large to download/);
+  const refused = /opens only images, video, audio, PDFs and text files/;
+  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D6", 0), refused, "a page's scripts would run where it's opened");
+  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D7", 0), refused, "so would an SVG's");
+  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D8", 0), refused, "a link named like a text file that points at a script");
+});
+
+test("a PDF too large to preview still downloads, up to the download limit", async (t) => {
+  const w = await screenshotRun(t);
+  await mkdir(join(w.directory, "docs"), { recursive: true });
+  await writeFile(join(w.directory, "docs", "scan.pdf"), Buffer.alloc(0));
+  await truncate(join(w.directory, "docs", "scan.pdf"), 150 * 1024 * 1024);
+  await writeFile(join(w.directory, "docs", "atlas.pdf"), Buffer.alloc(0));
+  await truncate(join(w.directory, "docs", "atlas.pdf"), DOWNLOAD_LIMIT_BYTES + 1);
+  await w.run("deliverable", "add", "Scan", "docs/scan.pdf");
+  await w.run("deliverable", "add", "Atlas", "docs/atlas.pdf");
+  await assert.rejects(previewDeliverable(w.dashboardAt, "D1"), /scan\.pdf is 150 MB, too large to preview/);
+  const last = 150 * 1024 * 1024 - PIECE_BYTES;
+  const piece = await readDeliverablePiece(w.dashboardAt, "D1", last);
+  assert.equal(piece.bytes, 150 * 1024 * 1024);
+  assert.equal(Buffer.from(piece.data, "base64").length, PIECE_BYTES);
+  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D2", 0), /atlas\.pdf is 200 MB, too large to download/);
+});
+
+test("the host's computer name is written like the desktop app's own", () => {
+  assert.equal(deviceName("studio.local"), "studio");
+  assert.equal(deviceName("STUDIO.LOCAL"), "STUDIO");
+  assert.equal(deviceName("  "), "Desktop");
 });
 
 test("a PDF previews as its size, then arrives in pieces, in a browser only", async (t) => {
@@ -1989,8 +2055,6 @@ test("a PDF previews as its size, then arrives in pieces, in a browser only", as
   assert.equal(first.bytes, pdf.length);
   assert.deepEqual(Buffer.concat([Buffer.from(first.data, "base64"), Buffer.from(second.data, "base64")]), pdf);
   await assert.rejects(previewDeliverable(w.dashboardAt, "D2"), /too large to preview/);
-  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D2", 0), /too large to preview/);
-  await assert.rejects(readDeliverablePiece(w.dashboardAt, "D3", 0), /isn't a video or PDF/, "a Markdown file doesn't come in pieces");
 });
 
 test("question attachments take paths or links, and open and preview like deliverables", async (t) => {

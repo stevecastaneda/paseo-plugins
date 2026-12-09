@@ -95,7 +95,7 @@ const englishIntl = {
   ),
 };
 
-export function clientHarness(pluginDirectory, modules = {}) {
+export function clientHarness(pluginDirectory, modules = {}, globals = {}) {
   rejectAccessibilityState(pluginDirectory);
   const require = createRequire(resolve(pluginDirectory, "package.json"));
   const ts = require("typescript");
@@ -155,6 +155,12 @@ export function clientHarness(pluginDirectory, modules = {}) {
       console,
       Date,
       Intl: englishIntl,
+      // What the desktop and web apps' browser has for files.
+      Blob,
+      URL,
+      atob,
+      // Extra browser globals a test gives, like `document`.
+      ...globals,
       setTimeout: timer,
       setInterval: (callback, delay) => timer(callback, delay, true),
       clearTimeout: (id) => timers.delete(id),

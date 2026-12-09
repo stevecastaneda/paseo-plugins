@@ -16,20 +16,24 @@ export async function loadPieces({
   readPiece,
   onProgress,
 }: {
-  bytes: number;
+  // The file's size, or null to take it from the first piece.
+  bytes: number | null;
   mimeType: string;
   readPiece(offset: number): Promise<{ data: string; bytes: number }>;
-  onProgress(loaded: number): void;
+  onProgress?(loaded: number): void;
 }): Promise<FileBlob> {
   const pieces: Uint8Array[] = [];
   let loaded = 0;
-  while (loaded < bytes) {
+  let total = bytes;
+  while (total === null || loaded < total) {
     const piece = await readPiece(loaded);
+    total ??= piece.bytes;
+    if (!total) break;
     const decoded = decode(piece.data);
-    if (piece.bytes !== bytes || !decoded.length) throw new FileChangedError("the file changed while it was loading. Try again.");
+    if (piece.bytes !== total || !decoded.length) throw new FileChangedError("the file changed while it was loading. Try again.");
     pieces.push(decoded);
     loaded += decoded.length;
-    onProgress(loaded);
+    onProgress?.(loaded);
   }
   return new browser.Blob(pieces, { type: mimeType });
 }
