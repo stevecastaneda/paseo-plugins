@@ -1,6 +1,6 @@
 import type { PluginButtonContentProps } from "@getpaseo/plugin/client";
 import { openExternalUrl, useWorkspace } from "@getpaseo/plugin/client";
-import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native";
 import { useLinks, useLinkStatus } from "./links-query";
@@ -94,9 +94,11 @@ export function LinksPopover({ theme, host, layout, workspaceId, close, onManage
   if (compact) {
     return (
       <View style={styles.root}>
-        {body}
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.bodyCompact}>
+          {body}
+        </ScrollView>
         {links.length > 0 ? (
-          <View style={styles.footer}>
+          <View style={[styles.footer, styles.pinnedBottom]}>
             <Pressable accessibilityRole="button" onPress={manage} style={({ pressed }: PressState) => [styles.manageRow, pressed && styles.rowActive]}>
               <View style={styles.linkIcon}>
                 <Icon name="Settings2" size={16} color={colors.foregroundMuted} />
@@ -124,7 +126,9 @@ export function LinksPopover({ theme, host, layout, workspaceId, close, onManage
           <Icon name="Settings2" size={14} color={colors.foregroundMuted} />
         </Pressable>
       </View>
-      {body}
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.body}>
+        {body}
+      </ScrollView>
     </View>
   );
 }
@@ -252,9 +256,14 @@ function EmptyState({
 
 function makeStyles(colors: Colors) {
   return {
-    // The host pads the popover 12 on the sides and 16 top and bottom; even it out to 12.
-    root: { gap: 6, marginVertical: -4 } satisfies ViewStyle,
-    header: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 24 } satisfies ViewStyle,
+    // Since Paseo 0.20 a popover is a bare canvas: the header and footer stay put, the links
+    // scroll between them, and each part brings its own 12px padding.
+    root: { flex: 1, minHeight: 0 } satisfies ViewStyle,
+    scroll: { flex: 1 } satisfies ViewStyle,
+    body: { paddingHorizontal: 12, paddingBottom: 12 } satisfies ViewStyle,
+    bodyCompact: { padding: 12, paddingBottom: 6 } satisfies ViewStyle,
+    pinnedBottom: { marginHorizontal: 12, marginBottom: 12 } satisfies ViewStyle,
+    header: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 24, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 6 } satisfies ViewStyle,
     title: { color: colors.foreground, fontSize: 13, lineHeight: 18, fontWeight: "600" } satisfies TextStyle,
     count: {
       color: colors.foregroundMuted,

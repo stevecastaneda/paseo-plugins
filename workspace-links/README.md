@@ -56,6 +56,10 @@ plugin.
 
 ## Changelog
 
+### 1.1.3
+
+- The Links popover has room around its text again. Since Paseo 0.20, the links touched the popover's edges. The Links header now stays at the top while a long list scrolls under it.
+
 ### 1.1.2
 
 - Links show the site they open. A URL with a name and `@` in front of the site could show that name where the site goes. Now the Links list says "Couldn't read links" for a file with such a URL.
