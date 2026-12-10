@@ -1,5 +1,5 @@
 import type { PluginButtonContentProps } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, ScrollView as PopoverScrollView } from "@getpaseo/plugin/client/ui";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View, type TextStyle, type ViewStyle } from "react-native";
 import type { SetupCommand, SetupSnapshot, SetupStatus } from "../shared/setup";
@@ -114,8 +114,8 @@ export function SetupPopover({
             </Text>
           ) : null}
         </View>
-        {/* The clock while setup runs; Dismiss once it's done. Up here, Dismiss
-            stays in view when a long result makes the popover scroll. */}
+        {/* The clock while setup runs; Dismiss once it's done. The header stays put, so
+            Dismiss stays in view when a long result makes the popover scroll. */}
         {running ? (
           elapsedMs > 0 ? (
             <Text style={styles.duration}>{formatDuration(elapsedMs)}</Text>
@@ -131,113 +131,119 @@ export function SetupPopover({
         )}
       </View>
 
-      {snapshot.status === "blocked" ? (
-        <>
-          <Text style={styles.explain} selectable>
-            {blockedExplanation(snapshot)}
+      <PopoverScrollView style={styles.scroll} contentContainerStyle={styles.body}>
+        {snapshot.status === "blocked" ? (
+          <>
+            <Text style={styles.explain} selectable>
+              {blockedExplanation(snapshot)}
+            </Text>
+            {runError ? (
+              <Text style={styles.error} selectable>
+                {runError}
+              </Text>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              aria-busy={starting}
+              disabled={starting}
+              onPress={async () => {
+                setStarting(true);
+                setRunError(null);
+                try {
+                  setRunError(await onRunSetup());
+                } catch (error) {
+                  setRunError(error instanceof Error ? error.message : String(error));
+                } finally {
+                  setStarting(false);
+                }
+              }}
+              style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+                styles.run,
+                starting ? styles.runBusy : hovered || pressed ? styles.runActive : null,
+              ]}
+            >
+              <Text style={styles.runLabel}>{starting ? "Starting setup…" : "Run setup"}</Text>
+            </Pressable>
+          </>
+        ) : null}
+
+        {snapshot.status !== "blocked" && commands.length > 1 ? (
+          <View style={styles.commands}>
+            {commands.map((command) => {
+              const isSelected = command.index === selectedIndex;
+              const duration =
+                typeof command.durationMs === "number"
+                  ? formatDuration(command.durationMs)
+                  : command.status === "running" && elapsedMs > 0
+                    ? formatDuration(stepElapsedMs)
+                    : null;
+              return (
+                <Pressable
+                  key={`${command.index}:${command.command}`}
+                  accessibilityRole="button"
+                  aria-selected={isSelected}
+                  aria-pressed={isSelected}
+                  accessibilityLabel={`Show log for ${command.command}`}
+                  onPress={() => setPinned(command.index)}
+                  style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+                    styles.row,
+                    isSelected || hovered || pressed ? styles.rowActive : null,
+                  ]}
+                >
+                  <View style={styles.iconSlot}>
+                    <StatusIcon status={command.status} colors={colors} />
+                  </View>
+                  <Text style={styles.command} numberOfLines={1}>
+                    {command.command}
+                  </Text>
+                  {duration ? <Text style={styles.duration}>{duration}</Text> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+
+        {showError ? (
+          <Text style={styles.error} selectable>
+            {snapshot.error}
           </Text>
-          {runError ? (
-            <Text style={styles.error} selectable>
-              {runError}
-            </Text>
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            aria-busy={starting}
-            disabled={starting}
-            onPress={async () => {
-              setStarting(true);
-              setRunError(null);
-              try {
-                setRunError(await onRunSetup());
-              } catch (error) {
-                setRunError(error instanceof Error ? error.message : String(error));
-              } finally {
-                setStarting(false);
-              }
-            }}
-            style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
-              styles.run,
-              starting ? styles.runBusy : hovered || pressed ? styles.runActive : null,
-            ]}
-          >
-            <Text style={styles.runLabel}>{starting ? "Starting setup…" : "Run setup"}</Text>
-          </Pressable>
-        </>
-      ) : null}
+        ) : null}
 
-      {snapshot.status !== "blocked" && commands.length > 1 ? (
-        <View style={styles.commands}>
-          {commands.map((command) => {
-            const isSelected = command.index === selectedIndex;
-            const duration =
-              typeof command.durationMs === "number"
-                ? formatDuration(command.durationMs)
-                : command.status === "running" && elapsedMs > 0
-                  ? formatDuration(stepElapsedMs)
-                  : null;
-            return (
-              <Pressable
-                key={`${command.index}:${command.command}`}
-                accessibilityRole="button"
-                aria-selected={isSelected}
-                aria-pressed={isSelected}
-                accessibilityLabel={`Show log for ${command.command}`}
-                onPress={() => setPinned(command.index)}
-                style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
-                  styles.row,
-                  isSelected || hovered || pressed ? styles.rowActive : null,
-                ]}
-              >
-                <View style={styles.iconSlot}>
-                  <StatusIcon status={command.status} colors={colors} />
-                </View>
-                <Text style={styles.command} numberOfLines={1}>
-                  {command.command}
-                </Text>
-                {duration ? <Text style={styles.duration}>{duration}</Text> : null}
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
-
-      {showError ? (
-        <Text style={styles.error} selectable>
-          {snapshot.error}
-        </Text>
-      ) : null}
-
-      {snapshot.status === "blocked" ? null : snapshot.status === "completed" && commands.length === 0 && !log ? (
-        <Text style={styles.muted}>No setup commands ran in this worktree.</Text>
-      ) : (
-        <View style={styles.logGroup}>
-          {commands.length === 1 && selected ? (
-            <Text style={styles.singleCommand} numberOfLines={2}>
-              {selected.command}
-            </Text>
-          ) : null}
-          <ScrollView ref={logRef} style={styles.logBox} contentContainerStyle={styles.logPad}>
-            <Text style={log ? styles.log : styles.muted} selectable>
-              {log || "No output yet."}
-            </Text>
-          </ScrollView>
-        </View>
-      )}
+        {snapshot.status === "blocked" ? null : snapshot.status === "completed" && commands.length === 0 && !log ? (
+          <Text style={styles.muted}>No setup commands ran in this worktree.</Text>
+        ) : (
+          <View style={styles.logGroup}>
+            {commands.length === 1 && selected ? (
+              <Text style={styles.singleCommand} numberOfLines={2}>
+                {selected.command}
+              </Text>
+            ) : null}
+            <ScrollView ref={logRef} style={styles.logBox} contentContainerStyle={styles.logPad}>
+              <Text style={log ? styles.log : styles.muted} selectable>
+                {log || "No output yet."}
+              </Text>
+            </ScrollView>
+          </View>
+        )}
+      </PopoverScrollView>
     </View>
   );
 }
 
 function makeStyles(colors: Colors) {
   return {
-    root: { gap: 12 } satisfies ViewStyle,
+    // Since Paseo 0.20 a popover is a bare canvas with no padding or scroll view of its own.
+    root: { flex: 1, minHeight: 0 } satisfies ViewStyle,
+    scroll: { flex: 1 } satisfies ViewStyle,
+    body: { paddingHorizontal: 12, paddingBottom: 12, gap: 12 } satisfies ViewStyle,
     waiting: {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
-      paddingVertical: 4,
+      padding: 12,
+      paddingVertical: 16,
     } satisfies ViewStyle,
-    header: { flexDirection: "row", alignItems: "center", gap: 8 } satisfies ViewStyle,
+    header: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12 } satisfies ViewStyle,
     headerText: { flex: 1, minWidth: 0, gap: 2 } satisfies ViewStyle,
     title: { color: colors.foreground, fontSize: 14, fontWeight: "600" } satisfies TextStyle,
     muted: { color: colors.foregroundMuted, fontSize: 12 } satisfies TextStyle,

@@ -75,7 +75,8 @@ function TimeSincePopover(props: PluginButtonContentProps) {
         alignItems: "center",
         justifyContent: "space-between",
         gap: 8,
-        marginVertical: -4,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
       }}
     >
       <Text style={{ color: muted, fontSize: 12, lineHeight: 18, flexShrink: 1 }}>Last message</Text>

@@ -1,6 +1,6 @@
 {
   "name": "@stevecastaneda/paseo-workspace-links",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "Quick access to workspace URLs from a JSON file, in Paseo.",
   "keywords": [
     "links",

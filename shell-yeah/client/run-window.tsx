@@ -1,5 +1,5 @@
 import { useAgent, useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
-import { Icon, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View, type TextInput as NativeTextInput } from "react-native";
 import { LIMITS } from "../shared/limits.ts";
@@ -9,9 +9,10 @@ import { capitalize } from "../shared/view.ts";
 import { isLight, makePalette, withAlpha, type ThemeColors } from "./palette.ts";
 import { Button, Spinner, codeSurface, mono } from "./ui.tsx";
 
-// Paseo caps a pop-up at 420 px and pads it by 12 on each side; on a desktop the window
-// takes all of it, so a long command has room. The box grows to 10 rows, then scrolls.
-const WINDOW_CONTENT_WIDTH = 396;
+// Paseo caps a pop-up at 420 px, and since Paseo 0.20 leaves the padding to the plugin; on a
+// desktop the window takes all of it, so a long command has room. The box grows to 10 rows, then scrolls.
+const WINDOW_WIDTH = 420;
+const PAD = 12;
 const MAX_BOX_ROWS = 10;
 // A monospace character's width, as a share of the font size (SF Mono, Menlo).
 const MONO_ADVANCE = 0.602;
@@ -81,8 +82,9 @@ function AgentRunWindow({ agentId, colors, compact, close }: { agentId: string; 
   const columns = boxWidth > 0 ? Math.max(10, Math.floor(boxWidth / (type.fontSize * MONO_ADVANCE))) : Infinity;
   const lines = Math.min(MAX_BOX_ROWS, wrappedLines(text, columns));
   return (
-    <View style={{ gap: 16, width: compact ? undefined : WINDOW_CONTENT_WIDTH }}>
-      <View style={{ gap: 8 }}>
+    <View style={{ flex: 1, minHeight: 0, width: compact ? undefined : WINDOW_WIDTH }}>
+      {/* The box stays put while the agent's commands scroll under it. */}
+      <View style={{ gap: 8, padding: PAD, paddingBottom: 16 }}>
         <View
           style={{
             borderRadius: 6,
@@ -140,7 +142,7 @@ function AgentRunWindow({ agentId, colors, compact, close }: { agentId: string; 
           />
         </View>
       </View>
-      <View style={{ gap: 4 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 4, paddingHorizontal: PAD, paddingBottom: PAD }}>
         <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 16, fontWeight: "500" }}>From the agent's last reply</Text>
         <Suggestions
           listing={listing}
@@ -153,7 +155,7 @@ function AgentRunWindow({ agentId, colors, compact, close }: { agentId: string; 
             box.current?.focus();
           }}
         />
-      </View>
+      </ScrollView>
     </View>
   );
 }

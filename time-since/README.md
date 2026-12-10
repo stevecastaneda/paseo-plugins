@@ -40,6 +40,10 @@ pick them up when they next load the options or reload the plugin.
 
 ## Changelog
 
+### 1.2.1
+
+- The pill's popover shows the time again. Since Paseo 0.20, on a desktop the popover was 12 px tall and cut off its text, and on a phone the text touched the sheet's edges.
+
 ### 1.2.0
 
 - Needs Paseo 0.15 or later. Time Since now uses the plugin hook names from Paseo 0.15, so it keeps working after Paseo drops the old names in April 2027. On an older Paseo, the version you already have keeps working. Nothing else changes.

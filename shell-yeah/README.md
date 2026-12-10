@@ -106,6 +106,10 @@ Enable plugins under **Settings → Plugins** on the Paseo host. You need Node.j
 
 ## Changelog
 
+### 1.5.1
+
+- [Fixed] **The Run window has room around its text again.** Since Paseo 0.20, the command box and the agent's commands touched the window's edges. The box now stays at the top while a long list of commands scrolls under it.
+
 ### 1.5.0
 
 - [Improved] **Needs Paseo 0.15 or later.** Shell Yeah now uses the plugin hook names from Paseo 0.15, so it keeps working after Paseo drops the old names in April 2027. On an older Paseo, the version you already have keeps working. Nothing else changes.

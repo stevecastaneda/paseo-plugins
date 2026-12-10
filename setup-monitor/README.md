@@ -30,6 +30,10 @@ and popover share that result instead of making separate requests.
 
 ## Changelog
 
+### 1.2.1
+
+- [Fixed] **The setup popover has room around its text again.** Since Paseo 0.20, its text touched the popover's edges. The title and **Dismiss** now stay at the top while the commands and the log scroll under them.
+
 ### 1.2.0
 
 - [Improved] **Needs Paseo 0.15 or later.** Setup Monitor now uses the plugin hook names from Paseo 0.15, so it keeps working after Paseo drops the old names in April 2027. On an older Paseo, the version you already have keeps working. Nothing else changes.
