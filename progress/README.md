@@ -194,6 +194,10 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 
 ## Changelog
 
+### 1.22.2
+
+- [Fixed] **Open Progress stays on screen on a phone.** If the popover first showed a short question and you stepped to a long one, the long question pushed **Open Progress** below the screen. Now the question scrolls, and **Open Progress** stays at the bottom of the sheet.
+
 ### 1.22.1
 
 - [Fixed] **The pill's popover has room around its text and scrolls on phones again.** Since Paseo 0.20, the text in the popover touched its edges, and on a phone a long question was cut off with no way to scroll to its choices. The question now scrolls between the question count and **Open Progress**, which stay in place, and uses the full height Paseo gives the popover.

@@ -53,30 +53,25 @@ export function AttentionPopover(props: PluginButtonContentProps & { openPanel()
   });
   return (
     <View style={{ width: 360, maxWidth: "100%", flex: 1, minHeight: 0 }}>
-      {dashboard ? (
-        <AttentionList
-          colors={colors}
-          dashboard={dashboard}
-          workspaceId={workspaceId}
-          root={root}
-          touch={touch}
-          onSurface1={onSurface1}
-          onCopy={async (question, letter) => {
-            await copy(question, letter);
-            close();
-          }}
-          onSent={close}
-          onOpenAttachment={(attachment, from) => {
-            group.current = from;
-            if (!isPreviewable(attachment)) close();
-            void opener.open(attachment);
-          }}
-        />
-      ) : (
-        <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18, padding: PAD }}>
-          {query.error ? m.readProgressError(errorText(query.error, m.unknownError)) : m.loading}
-        </Text>
-      )}
+      <AttentionList
+        colors={colors}
+        dashboard={dashboard}
+        placeholder={query.error ? m.readProgressError(errorText(query.error, m.unknownError)) : m.loading}
+        workspaceId={workspaceId}
+        root={root}
+        touch={touch}
+        onSurface1={onSurface1}
+        onCopy={async (question, letter) => {
+          await copy(question, letter);
+          close();
+        }}
+        onSent={close}
+        onOpenAttachment={(attachment, from) => {
+          group.current = from;
+          if (!isPreviewable(attachment)) close();
+          void opener.open(attachment);
+        }}
+      />
       <StackedDialog
         colors={colors}
         now={Date.now()}
@@ -134,10 +129,16 @@ function useFocusComposerOnClose(agentId: string | null, pillTitle: string | nul
 }
 
 // Hugs a short question and shrinks to the room left under the popover's cap, on desktop
-// and in a phone's sheet alike.
-function List({ surface, children }: { surface: string; children: React.ReactNode }) {
+// and in a phone's sheet alike. It stays mounted from the loading text on: a phone's sheet
+// sizes itself once, by whether a scroll view is there, and never again after one appears.
+function List({ surface, showing, children }: { surface: string; showing: string | undefined; children: React.ReactNode }) {
   const [moreBelow, setMoreBelow] = useState(false);
   const size = useRef({ viewport: 0, content: 0, offset: 0 });
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => {
+    size.current.offset = 0;
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [showing]);
   // Always set: the content and viewport sizes can arrive in one batch, so a check against
   // this render's `moreBelow` would drop the second answer and leave a fade over a short list.
   const measure = (next: Partial<typeof size.current>) => {
@@ -147,6 +148,7 @@ function List({ surface, children }: { surface: string; children: React.ReactNod
   return (
     <View style={{ position: "relative", flex: 1, minHeight: 0 }}>
       <ScrollView
+        ref={scroll}
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: PAD, gap: 12 }}
         scrollEventThrottle={16}
@@ -177,6 +179,7 @@ function BottomFade({ color }: { color: string }) {
 export function AttentionList({
   colors,
   dashboard,
+  placeholder,
   workspaceId,
   root,
   touch,
@@ -186,7 +189,9 @@ export function AttentionList({
   onOpenAttachment,
 }: {
   colors: Colors;
-  dashboard: Dashboard;
+  dashboard: Dashboard | null;
+  // Shown until the dashboard loads: loading, or why it couldn't be read.
+  placeholder: string;
   workspaceId: string;
   // The worktree root the attachments' paths are relative to.
   root: string;
@@ -201,14 +206,13 @@ export function AttentionList({
   // Sent while the popover is open, before the dashboard shows the answer as given.
   const sent = useRef(new Set<string>());
   const now = Date.now();
-  const open = dashboard.questions.open;
+  const open = dashboard?.questions.open ?? [];
+  const stuck = dashboard?.stuck ?? [];
   const found = open.findIndex((question) => question.id === shownId);
   const index = found === -1 ? 0 : found;
   const question: Question | undefined = open[index];
   // The last question can be answered while the popover is open.
-  if (!question && !dashboard.stuck.length) {
-    return <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18, padding: PAD }}>{m.nothingNeedsYou}</Text>;
-  }
+  const message = !dashboard ? placeholder : !question && !stuck.length ? m.nothingNeedsYou : null;
   const show = (target: Question) => {
     shownQuestions.set(workspaceId, target.id);
     setShownId(target.id);
@@ -235,7 +239,8 @@ export function AttentionList({
           </View>
         </View>
       ) : null}
-      <List key={question?.id} surface={onSurface1 ? colors.surface1 : colors.surface0}>
+      <List showing={question?.id} surface={onSurface1 ? colors.surface1 : colors.surface0}>
+        {message ? <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>{message}</Text> : null}
         {question ? (
           <View style={{ gap: 6 }}>
             <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -269,13 +274,13 @@ export function AttentionList({
             />
           </View>
         ) : null}
-        {dashboard.stuck.length ? (
+        {stuck.length ? (
           <View style={{ gap: 4 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Icon name="OctagonAlert" size={12} color={colors.statusDanger} />
               <Text style={{ color: colors.statusDanger, fontSize: 12, lineHeight: 17, fontWeight: "600" }}>{m.stuck}</Text>
             </View>
-            {dashboard.stuck.map((item) => (
+            {stuck.map((item) => (
               <Text key={item.key} style={{ color: colors.foreground, fontSize: 12, lineHeight: 17 }}>
                 {item.title}
                 <Text style={{ color: colors.foregroundMuted }}>
