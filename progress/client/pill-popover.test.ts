@@ -23,6 +23,7 @@ function text(node: unknown): string {
 
 // `given`: the state of an answer already given from Paseo, by question.
 function popover(questions: string[], given: Record<string, string> = {}, layout = { compact: false, touch: false }) {
+  let loaded = true;
   let messages: unknown;
   let slots: unknown[] = [];
   let cursor = 0;
@@ -39,6 +40,13 @@ function popover(questions: string[], given: Record<string, string> = {}, layout
             slots[slot] = value;
           },
         ];
+      },
+      useEffect(effect: () => void, deps: unknown[]) {
+        const slot = cursor++;
+        const before = slots[slot] as unknown[] | undefined;
+        if (before && deps.every((dep, i) => dep === before[i])) return;
+        slots[slot] = deps;
+        effect();
       },
       useRef(initial: unknown) {
         const slot = cursor++;
@@ -67,7 +75,8 @@ function popover(questions: string[], given: Record<string, string> = {}, layout
     cursor = 0;
     const tree = AttentionList({
       colors: { surface0: "#ffffff", surface1: "#f4f4f5" },
-      dashboard,
+      dashboard: loaded ? dashboard : null,
+      placeholder: "Loading…",
       workspaceId: "w",
       root: "/repo",
       ...layout,
@@ -88,7 +97,7 @@ function popover(questions: string[], given: Record<string, string> = {}, layout
       const drawn = (element.type as (props: unknown) => Element)(element.props);
       const scroll = find(drawn, (props) => "onScroll" in props)!.props;
       const fade = drawn.props.children[1] as Element | null;
-      return { scroll, fade: fade && (fade.type as (props: unknown) => Element)(fade.props) };
+      return { scroll, text: text(scroll.children), fade: fade && (fade.type as (props: unknown) => Element)(fade.props) };
     };
     return {
       drawList,
@@ -105,6 +114,15 @@ function popover(questions: string[], given: Record<string, string> = {}, layout
     copied,
     open() {
       slots = [];
+      return render();
+    },
+    loading() {
+      loaded = false;
+      slots = [];
+      return render();
+    },
+    load() {
+      loaded = true;
       return render();
     },
   };
@@ -200,6 +218,28 @@ test("the list scrolls in its own padding and takes the height the popover has l
     assert.equal(scroll.style.maxHeight, undefined, "Paseo caps the canvas, not a height of the plugin's");
     assert.equal(scroll.contentContainerStyle.padding, 12);
   }
+});
+
+// A phone's sheet sizes itself once, by whether a scroll view is there, so the list has to
+// be there before the dashboard loads.
+test("the loading text sits in the same scroll view the question then fills", () => {
+  const p = popover(["Q1"]);
+  assert.equal(p.loading().drawList().text, "Loading…");
+  const view = p.load();
+  assert.match(view.drawList().text, /Question Q1/);
+  assert.doesNotMatch(view.drawList().text, /Loading/);
+});
+
+test("stepping to another question scrolls the list back to the top", () => {
+  const p = popover(["Q1", "Q2"]);
+  let view = p.open();
+  const scrolledTo: unknown[] = [];
+  view.drawList().scroll.ref.current = { scrollTo: (to: unknown) => scrolledTo.push(to) };
+  view.drawList().scroll.onScroll({ nativeEvent: { contentOffset: { y: 400 } } });
+  view.next.onPress();
+  view = p.render();
+  view.drawList();
+  assert.equal(JSON.stringify(scrolledTo), JSON.stringify([{ y: 0, animated: false }]), "back to the top, once");
 });
 
 test("a question that fits the list shows no fade", () => {
