@@ -29,6 +29,12 @@ export function pillFor(
   return { mode: "open", label: "Progress", icon };
 }
 
+// Whether an agent that wrote to one of the run's working tickets is running,
+// in this workspace or another (a helper in its own worktree).
+export function runsElsewhere(report: AttentionResult | undefined, runningAgents: ReadonlySet<string>): boolean {
+  return (report?.agents ?? []).some((id) => runningAgents.has(id));
+}
+
 // A worktree with nothing going on (no file, or a closed run with nothing
 // waiting), which the pill checks less often.
 export function isIdle(report: AttentionResult): boolean {

@@ -9,6 +9,7 @@ import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
 import type { AgentToolContext } from "@getpaseo/plugin/server";
 import { runCli } from "./cli.ts";
+import { handleGetAttention } from "./dashboard.ts";
 import { compactRepeated, outsideDirectory, readProgress } from "./progress-file.ts";
 import { progressTools } from "./tool.ts";
 import { formatEta } from "../shared/format.ts";
@@ -405,3 +406,22 @@ test("the ticket update tool passes progress, ETA and detail to the command", as
 function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+test("a ticket keeps every agent that wrote to it, so the lead's note doesn't drop the helper", async (t) => {
+  const lead = await trainingRun(t);
+  const helper = workspaceIn(lead.directory, A, "helper-1");
+  const other = workspaceIn(lead.directory, A, "helper-2");
+  assert.deepEqual((await lead.ticket("T02")).agentIds, ["agent-1"]);
+  await helper.run("ticket", "update", "T02", "--stage", "Densify");
+  await other.run("ticket", "update", "T02", "--progress", "40", "--detail", "Step 400");
+  await lead.run("ticket", "update", "T02", "--note", "Checked the first splats");
+  await helper.run("ticket", "update", "T02", "--stage", "Prune");
+  const ticket = await lead.ticket("T02");
+  assert.equal(ticket.agentId, "helper-1", "agentId stays the last writer");
+  assert.deepEqual(ticket.agentIds, ["agent-1", "helper-1", "helper-2"], "a progress report counts, and each agent once");
+
+  const attention = await handleGetAttention({ workspaceId: A, workspaceDirectory: lead.directory }, {} as never);
+  assert.deepEqual(attention.agents, ["agent-1", "helper-1", "helper-2"], "the pill gets the working tickets' agents");
+  await lead.run("ticket", "update", "T02", "--status", "done");
+  assert.deepEqual((await handleGetAttention({ workspaceId: A, workspaceDirectory: lead.directory }, {} as never)).agents, []);
+});

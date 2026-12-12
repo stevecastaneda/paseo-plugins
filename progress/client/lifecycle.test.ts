@@ -141,6 +141,15 @@ test("one rule decides what the pill shows, its icon, and whether pressing it op
   assert.equal(isIdle(report(1, 0, "closed")), false, "a question left on a closed run still counts");
 });
 
+test("the pill counts a running agent on a working ticket, even from another workspace", () => {
+  const { runsElsewhere } = clientHarness(directory).load("client/pill-state.ts");
+  const withAgents = { ...report(0, 0, "ticketsLeft"), agents: ["lead", "helper-1"] };
+  assert.equal(runsElsewhere(withAgents, new Set(["helper-1", "someone-else"])), true, "a helper on a working ticket runs");
+  assert.equal(runsElsewhere(withAgents, new Set(["someone-else"])), false, "agents on no working ticket don't count");
+  assert.equal(runsElsewhere(report(0, 0, "ticketsLeft"), new Set(["helper-1"])), false, "a report from before agents were sent");
+  assert.equal(runsElsewhere(undefined, new Set(["helper-1"])), false, "not read yet");
+});
+
 test("an agent's composer shows a pill while its workspace has questions waiting or something stuck", async () => {
   const h = clientHarness(directory);
   const { contributePills, PILL_POLL_MS } = h.load("client/pills.tsx");

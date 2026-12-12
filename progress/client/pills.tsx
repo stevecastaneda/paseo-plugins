@@ -3,7 +3,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import React, { useEffect, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { type AttentionResult, getAttention } from "../shared/rpc";
-import { isIdle, type Pill, pillFor } from "./pill-state";
+import { isIdle, type Pill, pillFor, runsElsewhere } from "./pill-state";
 import { observeDirectory, type PaseoAgentUpdate, type PaseoWorkspaceUpdate } from "./directory";
 import { isPanelShowing, onPanelVisibility } from "./panel-visibility";
 import { IconSwap } from "./motion";
@@ -39,18 +39,24 @@ export function contributePills(client: PluginClientContext) {
   // The last report per workspace; pillFor turns it into what the pill shows.
   const reports = new Map<string, AttentionResult>();
   const running = new Set<string>();
+  // Agents Paseo shows running, in any workspace.
+  const runningAgents = new Set<string>();
   let locale = resolveLocale("system");
   // Only web can tell when a panel is out of sight (see panel-visibility.ts).
   const web = Platform.OS === "web";
   const pillOf = (workspaceId: string) =>
-    pillFor(reports.get(workspaceId), { panelShowing: web && isPanelShowing(workspaceId), running: running.has(workspaceId) }, messagesFor(locale));
+    pillFor(
+      reports.get(workspaceId),
+      { panelShowing: web && isPanelShowing(workspaceId), running: running.has(workspaceId) || runsElsewhere(reports.get(workspaceId), runningAgents) },
+      messagesFor(locale),
+    );
   const listeners = new Set<() => void>();
   const pills = new Map<string, { workspaceId: string; label: string; title: string; mode: Pill["mode"]; pill: PluginButtonRegistration }>();
   const pending = new Set<string>();
   // Polls left before an idle workspace is checked again, and when each was last checked.
   const idleWait = new Map<string, number>();
   const checkedAt = new Map<string, number>();
-  let agents: Array<{ id: string; workspaceId?: string | null }> = [];
+  let agents: Array<{ id: string; workspaceId?: string | null; status?: string }> = [];
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -165,6 +171,14 @@ export function contributePills(client: PluginClientContext) {
     redrawIcons();
   };
 
+  const setRunningAgents = () => {
+    const next = agents.flatMap((agent) => (agent.status === "running" ? [agent.id] : []));
+    if (next.length === runningAgents.size && next.every((id) => runningAgents.has(id))) return;
+    runningAgents.clear();
+    for (const id of next) runningAgents.add(id);
+    redrawIcons();
+  };
+
   // Only workspaces with an agent can show a pill, so only those are read.
   const refresh = async (workspaceId: string) => {
     const directory = workspaces.get(workspaceId);
@@ -243,6 +257,7 @@ export function contributePills(client: PluginClientContext) {
     select: (message) => (message.type === "agent_update" ? message.payload : undefined),
     snapshot: (entries) => {
       agents = entries.map(({ agent }) => agent);
+      setRunningAgents();
       for (const id of watched()) if (!reports.has(id)) void refresh(id);
       publish();
     },
@@ -253,6 +268,7 @@ export function contributePills(client: PluginClientContext) {
         agents.push(update.agent);
         if (update.agent.workspaceId && workspaces.has(update.agent.workspaceId)) nudge(update.agent.workspaceId);
       }
+      setRunningAgents();
       publish();
     },
   });

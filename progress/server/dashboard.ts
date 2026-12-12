@@ -1,6 +1,6 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { createHash } from "node:crypto";
-import { hasTicketsAndAllSettled, type Dashboard } from "../shared/dashboard.ts";
+import { hasTicketsAndAllSettled, type Dashboard, workingAgentIds } from "../shared/dashboard.ts";
 import type { AttentionResult, DashboardResult, RunState } from "../shared/rpc.ts";
 import { type GivenAnswers, withAnswers } from "./answers.ts";
 import { readProgress } from "./progress-file.ts";
@@ -44,6 +44,7 @@ export async function handleGetAttention(input: { workspaceId: string; workspace
     questions: dashboard.questions.open.length,
     stuck: dashboard.stuck.length,
     run: runState(dashboard),
+    agents: workingAgentIds(dashboard.tickets),
   };
 }
 
