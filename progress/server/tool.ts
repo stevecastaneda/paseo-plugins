@@ -246,8 +246,10 @@ export function attachProgressTools(server: PluginServerContext): void {
 
 // Helpers hidden from tabs and history-only opens run no job of their own. An
 // agent that won't get the tools (Enable Paseo tools off) can't follow the note.
-async function getsNote(request: { background?: boolean; purpose?: string }, paseo: PluginHandlerContext["paseo"]): Promise<boolean> {
-  if (request.background || request.purpose !== "interactive") return false;
+// ZCode fails to open with any system prompt, and Paseo 0.21 marks every plugin
+// provider as taking one, so request.capabilities can't tell.
+async function getsNote(request: { background?: boolean; purpose?: string; provider: string }, paseo: PluginHandlerContext["paseo"]): Promise<boolean> {
+  if (request.background || request.purpose !== "interactive" || request.provider === "zcode") return false;
   return (await toolsState(paseo).catch(() => "off")) === "on";
 }
 
