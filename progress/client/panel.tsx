@@ -19,6 +19,7 @@ import {
   shortTitle,
   livenessOf,
   anyAgentRunning,
+  segmentMoves,
   statusLineState,
   ticketLiveness,
   workingAgentIds,
@@ -583,7 +584,7 @@ function Segment({ colors, segment, liveness }: { colors: Colors; segment: Progr
           : colors.surface2;
   const rest = (flex: number) => (
     <View style={{ flex, backgroundColor: color, opacity: working ? 0.45 : 1, overflow: "hidden" }}>
-      {working && liveness === "running" ? <Shimmer /> : null}
+      {segmentMoves(segment, liveness) ? <Shimmer /> : null}
     </View>
   );
   if (segment.reported === undefined) return rest(segment.estimateMin);

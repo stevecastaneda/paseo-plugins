@@ -256,6 +256,12 @@ export function workingAgentIds(tickets: Pick<Ticket, "status" | "agentIds" | "w
   return [...new Set(tickets.flatMap((ticket) => (ticket.status === "working" && !ticket.waitingFor ? (ticket.agentIds ?? []) : [])))];
 }
 
+// A bar segment shimmers like its row spins: working, not waiting on another
+// ticket, while it's running.
+export function segmentMoves(segment: Pick<ProgressSegment, "status" | "waiting">, liveness: Liveness): boolean {
+  return segment.status === "working" && !segment.waiting && liveness === "running";
+}
+
 // Whether any of these agents is in `running`.
 export function anyAgentRunning(agentIds: readonly string[] | undefined, running: ReadonlySet<string>): boolean {
   return (agentIds ?? []).some((id) => running.has(id));

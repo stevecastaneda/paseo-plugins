@@ -20,6 +20,7 @@ import {
   finishedToFold,
   headlineText,
   livenessOf,
+  segmentMoves,
   statusLineState,
   ticketLiveness,
   type Ticket,
@@ -386,6 +387,13 @@ test("the run counts every agent on its working tickets only, each once, and non
   assert.equal(anyAgentRunning(["lead", "helper-1"], new Set(["helper-1"])), true);
   assert.equal(anyAgentRunning(["lead"], new Set(["helper-1"])), false);
   assert.equal(anyAgentRunning(undefined, new Set(["helper-1"])), false, "a ticket from a host before 1.22.4 has no agents");
+});
+
+test("a bar segment shimmers only like its row spins: working, not waiting, while running", () => {
+  assert.equal(segmentMoves({ status: "working" }, "running"), true);
+  assert.equal(segmentMoves({ status: "working", waiting: true }, "running"), false, "a waiting ticket holds still even while its agent runs");
+  assert.equal(segmentMoves({ status: "working" }, "paused"), false);
+  assert.equal(segmentMoves({ status: "not_started" }, "running"), false);
 });
 
 test("the status line shows the liveness until every ticket is done, and a check after", () => {
