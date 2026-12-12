@@ -1,5 +1,6 @@
 import { messagesFor, type ProgressMessages } from "./i18n";
 import type { AttentionResult } from "../shared/rpc";
+import { anyAgentRunning } from "../shared/dashboard";
 
 // What an agent's Progress pill shows, decided in one place so its label, its
 // icon and what pressing it does can't disagree.
@@ -32,7 +33,7 @@ export function pillFor(
 // Whether an agent that wrote to one of the run's working tickets is running,
 // in this workspace or another (a helper in its own worktree).
 export function runsElsewhere(report: AttentionResult | undefined, runningAgents: ReadonlySet<string>): boolean {
-  return (report?.agents ?? []).some((id) => runningAgents.has(id));
+  return anyAgentRunning(report?.agents, runningAgents);
 }
 
 // A worktree with nothing going on (no file, or a closed run with nothing

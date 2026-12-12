@@ -420,8 +420,11 @@ test("a ticket keeps every agent that wrote to it, so the lead's note doesn't dr
   assert.equal(ticket.agentId, "helper-1", "agentId stays the last writer");
   assert.deepEqual(ticket.agentIds, ["agent-1", "helper-1", "helper-2"], "a progress report counts, and each agent once");
 
+  // Working, but waiting on T03 that isn't done: its row holds still, so its agent doesn't move the run.
+  await workspaceIn(lead.directory, A, "helper-3").run("ticket", "add", "Step 04: Publish", "--estimate", "10", "--status", "working", "--waits-for", "T03");
+  assert.deepEqual((await lead.ticket("T04")).waitingFor?.id, "T03");
   const attention = await handleGetAttention({ workspaceId: A, workspaceDirectory: lead.directory }, {} as never);
-  assert.deepEqual(attention.agents, ["agent-1", "helper-1", "helper-2"], "the pill gets the working tickets' agents");
+  assert.deepEqual(attention.agents, ["agent-1", "helper-1", "helper-2"], "the pill gets the working tickets' agents, not a waiting one's");
   await lead.run("ticket", "update", "T02", "--status", "done");
   assert.deepEqual((await handleGetAttention({ workspaceId: A, workspaceDirectory: lead.directory }, {} as never)).agents, []);
 });

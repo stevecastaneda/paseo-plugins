@@ -1,7 +1,10 @@
 import { useAgents } from "@getpaseo/plugin/client";
+import { useMemo } from "react";
 
-// Whether Paseo shows any of these agents running, in any workspace. An agent
-// Paseo doesn't know (archived, or on another host) counts as not running.
-export function useAnyAgentRunning(agentIds: readonly string[]): boolean {
-  return useAgents({ where: (agent) => agent.status === "running" && agentIds.includes(agent.id) }).length > 0;
+// The ids of the agents Paseo shows running, in any workspace. One per panel
+// or dialog, so rows look agents up in it instead of each reading every agent.
+// An agent Paseo doesn't know (archived, or on another host) isn't in it.
+export function useRunningAgentIds(): ReadonlySet<string> {
+  const refs = useAgents({ where: (agent) => agent.status === "running" });
+  return useMemo(() => new Set(refs.map((ref) => ref.id)), [refs]);
 }

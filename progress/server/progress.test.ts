@@ -15,7 +15,16 @@ import { handleGetAttention, handleGetDashboard, handleListFolders, handleSetHis
 import { outsideDirectory, readProgress } from "./progress-file.ts";
 import { panelDashboardAt } from "./paths.ts";
 import { formatMinutes, formatTimeOfDay, formatWorkDone } from "../shared/format.ts";
-import { finishedToFold, headlineText, livenessOf, statusLineState, ticketLiveness, type Ticket, workingAgentIds } from "../shared/dashboard.ts";
+import {
+  anyAgentRunning,
+  finishedToFold,
+  headlineText,
+  livenessOf,
+  statusLineState,
+  ticketLiveness,
+  type Ticket,
+  workingAgentIds,
+} from "../shared/dashboard.ts";
 import { defaultLauncherPath, installLauncher, launcherStatus, paseoCommands } from "./launcher.ts";
 import { defaultSkillPaths, retiredSkillPaths, retireSkill, skillDocument, skillSource, skillStatus, syncSkill } from "./skill.ts";
 import {
@@ -360,8 +369,10 @@ test("a working ticket moves while an agent that wrote to it runs, even in anoth
   }
 });
 
-test("the run counts every agent on its working tickets only, each once", () => {
-  const tickets: Pick<Ticket, "status" | "agentIds">[] = [
+test("the run counts every agent on its working tickets only, each once, and none on a ticket still waiting", () => {
+  const tickets: Pick<Ticket, "status" | "agentIds" | "waitingFor">[] = [
+    { status: "working", agentIds: ["helper-6"], waitingFor: { id: "T09", title: "Schema" } },
+    { status: "working" },
     { status: "working", agentIds: ["lead", "helper-1"] },
     { status: "working", agentIds: ["helper-1"] },
     { status: "working", agentIds: ["helper-2"] },
@@ -372,6 +383,9 @@ test("the run counts every agent on its working tickets only, each once", () => 
   ];
   assert.deepEqual(workingAgentIds(tickets), ["lead", "helper-1", "helper-2"]);
   assert.deepEqual(workingAgentIds([]), []);
+  assert.equal(anyAgentRunning(["lead", "helper-1"], new Set(["helper-1"])), true);
+  assert.equal(anyAgentRunning(["lead"], new Set(["helper-1"])), false);
+  assert.equal(anyAgentRunning(undefined, new Set(["helper-1"])), false, "a ticket from a host before 1.22.4 has no agents");
 });
 
 test("the status line shows the liveness until every ticket is done, and a check after", () => {

@@ -2,8 +2,8 @@ import { type PluginWorkspacePanelProps, useAgent } from "@getpaseo/plugin/clien
 import { Icon } from "@getpaseo/plugin/client/ui";
 import React, { useState } from "react";
 import { Text, View } from "react-native";
-import { type Dashboard, type Liveness, type Ticket, ticketLiveness } from "../shared/dashboard";
-import { useAnyAgentRunning } from "./agents-running";
+import { anyAgentRunning, type Dashboard, type Liveness, type Ticket, ticketLiveness } from "../shared/dashboard";
+import { useRunningAgentIds } from "./agents-running";
 import { formatClientMinutes, formatClientTimeOfDay, formatClientWorkDone, timelineLabel } from "./i18n";
 import { type Link, ticketStory, type TimelineStep } from "../shared/ticket-story";
 import { type Attachment, AttachmentList, deliverableAttachment, ticketSourceAttachment } from "./attachments";
@@ -84,7 +84,7 @@ export function TicketStoryView({
   onOpenAgent?(agentId: string): void;
 }) {
   const { messages: m, locale } = useProgressLanguage();
-  const liveness = ticketLiveness(workspace, useAnyAgentRunning(ticket.agentIds));
+  const liveness = ticketLiveness(workspace, anyAgentRunning(ticket.agentIds, useRunningAgentIds()));
   const story = ticketStory(
     ticket,
     {

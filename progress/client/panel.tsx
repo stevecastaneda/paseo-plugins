@@ -18,6 +18,7 @@ import {
   isFinished,
   shortTitle,
   livenessOf,
+  anyAgentRunning,
   statusLineState,
   ticketLiveness,
   workingAgentIds,
@@ -34,7 +35,7 @@ import { minutesSince } from "../shared/format";
 import { clientHeadline, formatClientMinutes, formatClientWorkDone } from "./i18n";
 import { useDashboard } from "./dashboard-query";
 import { TicketDialogs } from "./ticket-dialog";
-import { useAnyAgentRunning } from "./agents-running";
+import { useRunningAgentIds } from "./agents-running";
 import { PressableRow } from "./row";
 import { TabStrip } from "./tabs";
 import { ShowMoreRow, usePaged } from "./show-more";
@@ -223,12 +224,12 @@ function DashboardView({
   const headline = clientHeadline(locale, dashboard);
   const now = useNow(15_000);
   const hasHistory = dashboard.activity.length + dashboard.questions.answered.length + dashboard.deliverables.length > 0;
-  // Tickets go by the workspace, and each also moves while its own agent runs
-  // (see TicketRow). The run moves while either does, so a lead waiting on
+  // Tickets go by the workspace, and each also moves while one of its own agents
+  // runs (see TicketRow). The run moves while either does, so a lead waiting on
   // helpers in other worktrees doesn't read as paused or stale.
+  const runningAgents = useRunningAgentIds();
   const ticketsLiveness = livenessOf(dashboard, agentRunning);
-  const helperRunning = useAnyAgentRunning(workingAgentIds(dashboard.tickets));
-  const liveness = livenessOf(dashboard, agentRunning || helperRunning);
+  const liveness = livenessOf(dashboard, agentRunning || anyAgentRunning(workingAgentIds(dashboard.tickets), runningAgents));
   const statusLine = statusLineState(dashboard, liveness);
   // Two columns when opened as a wide tab; one in the narrow Explorer pane.
   const [wide, setWide] = useState(false);
@@ -323,7 +324,7 @@ function DashboardView({
       </Presence>
       <Presence show={Boolean(dashboard.progress.totalMin > 0)} order={2}>
         {dashboard.progress.totalMin > 0 ? (
-          <ProgressBar colors={colors} progress={dashboard.progress} tickets={dashboard.tickets} liveness={ticketsLiveness} />
+          <ProgressBar colors={colors} progress={dashboard.progress} tickets={dashboard.tickets} runningAgents={runningAgents} liveness={ticketsLiveness} />
         ) : null}
       </Presence>
       <View
@@ -362,7 +363,15 @@ function DashboardView({
                   {m.noItems(dashboard.run?.itemLabel ?? "Ticket")}
                 </Text>
               ) : (
-                <TicketList colors={colors} dashboard={dashboard} liveness={ticketsLiveness} now={now} workspaceId={workspaceId} onOpen={setOpenTicket} />
+                <TicketList
+                  colors={colors}
+                  dashboard={dashboard}
+                  liveness={ticketsLiveness}
+                  runningAgents={runningAgents}
+                  now={now}
+                  workspaceId={workspaceId}
+                  onOpen={setOpenTicket}
+                />
               )}
               <TicketDialogs
                 colors={colors}
@@ -518,8 +527,21 @@ function Card({ colors, icon, title, children }: { colors: Colors; icon: string;
   );
 }
 
-function ProgressBar({ colors, progress, tickets, liveness }: { colors: Colors; progress: Dashboard["progress"]; tickets: Ticket[]; liveness: Liveness }) {
+function ProgressBar({
+  colors,
+  progress,
+  tickets,
+  runningAgents,
+  liveness,
+}: {
+  colors: Colors;
+  progress: Dashboard["progress"];
+  tickets: Ticket[];
+  runningAgents: ReadonlySet<string>;
+  liveness: Liveness;
+}) {
   const { messages: m, locale } = useProgressLanguage();
+  const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
   const narrow = useNarrow();
   return (
     <View style={{ paddingHorizontal: 12, paddingTop: 12, paddingBottom: 12, gap: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
@@ -541,8 +563,7 @@ function ProgressBar({ colors, progress, tickets, liveness }: { colors: Colors; 
             key={segment.id}
             colors={colors}
             segment={segment}
-            agentIds={tickets.find((ticket) => ticket.id === segment.id)?.agentIds ?? []}
-            liveness={liveness}
+            liveness={ticketLiveness(liveness, anyAgentRunning(byId.get(segment.id)?.agentIds, runningAgents))}
           />
         ))}
       </View>
@@ -550,8 +571,7 @@ function ProgressBar({ colors, progress, tickets, liveness }: { colors: Colors; 
   );
 }
 
-function Segment({ colors, segment, agentIds, liveness: workspace }: { colors: Colors; segment: ProgressSegment; agentIds: string[]; liveness: Liveness }) {
-  const liveness = ticketLiveness(workspace, useAnyAgentRunning(agentIds));
+function Segment({ colors, segment, liveness }: { colors: Colors; segment: ProgressSegment; liveness: Liveness }) {
   const working = segment.status === "working";
   const color =
     segment.status === "done"
@@ -639,6 +659,7 @@ function TicketList({
   colors,
   dashboard,
   liveness,
+  runningAgents,
   now,
   workspaceId,
   onOpen,
@@ -646,6 +667,7 @@ function TicketList({
   colors: Colors;
   dashboard: Dashboard;
   liveness: Liveness;
+  runningAgents: ReadonlySet<string>;
   now: number;
   workspaceId: string;
   onOpen(id: string): void;
@@ -661,7 +683,7 @@ function TicketList({
       key={ticket.id}
       colors={colors}
       ticket={ticket}
-      liveness={liveness}
+      liveness={ticketLiveness(liveness, anyAgentRunning(ticket.agentIds, runningAgents))}
       now={now}
       onOpen={() => onOpen(ticket.id)}
       deliverables={dashboard.deliverables.filter((deliverable) => deliverable.ticketId === ticket.id).length}
@@ -742,7 +764,7 @@ function FinishedRow({ colors, tickets, shown, onPress }: { colors: Colors; tick
 function TicketRow({
   colors,
   ticket,
-  liveness: workspace,
+  liveness,
   now,
   onOpen,
   deliverables,
@@ -755,7 +777,6 @@ function TicketRow({
   deliverables: number;
 }) {
   const { messages: m, locale } = useProgressLanguage();
-  const liveness = ticketLiveness(workspace, useAnyAgentRunning(ticket.agentIds));
   const muted = ticket.status === "skipped";
   const working = ticket.status === "working";
   // Narrow: tighter gaps and no chevron (the whole row still presses), so the title keeps its width.

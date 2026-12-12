@@ -54,7 +54,8 @@ export interface Ticket {
   agentId?: string;
   // Every Paseo agent that added or updated it, progress reports included, first
   // writer first. A lead's note on a helper's ticket doesn't drop the helper.
-  agentIds: string[];
+  // Absent from a host before 1.22.4, whose dashboard the panel can still get.
+  agentIds?: string[];
   progress?: TicketProgress;
   // Every status, stage and note change, starting with when it was added.
   history: TicketChange[];
@@ -248,10 +249,16 @@ export function livenessOf(dashboard: Pick<Dashboard, "stale">, agentRunning: bo
   return dashboard.stale ? "stalled" : "paused";
 }
 
-// The agents that wrote to a working ticket. A lead can hand tickets to
-// helpers in their own worktrees, so these may live in other workspaces.
-export function workingAgentIds(tickets: Pick<Ticket, "status" | "agentIds">[]): string[] {
-  return [...new Set(tickets.flatMap((ticket) => (ticket.status === "working" ? ticket.agentIds : [])))];
+// The agents that wrote to a working ticket that isn't waiting on another one,
+// the only kind that moves. A lead can hand tickets to helpers in their own
+// worktrees, so these may live in other workspaces.
+export function workingAgentIds(tickets: Pick<Ticket, "status" | "agentIds" | "waitingFor">[]): string[] {
+  return [...new Set(tickets.flatMap((ticket) => (ticket.status === "working" && !ticket.waitingFor ? (ticket.agentIds ?? []) : [])))];
+}
+
+// Whether any of these agents is in `running`.
+export function anyAgentRunning(agentIds: readonly string[] | undefined, running: ReadonlySet<string>): boolean {
+  return (agentIds ?? []).some((id) => running.has(id));
 }
 
 // A working ticket moves while any agent that wrote to it runs, wherever that
@@ -348,7 +355,7 @@ export function reduceProgress(
         if (PROGRESS_FIELDS.some((field) => event[field] !== undefined)) ticket.progress = reportedProgress(ticket.progress, event);
         if (isSettled(ticket)) ticket.progress = undefined;
         if (event.by) ticket.agentId = event.by;
-        if (event.by && !ticket.agentIds.includes(event.by)) ticket.agentIds.push(event.by);
+        if (event.by && !ticket.agentIds?.includes(event.by)) ticket.agentIds = [...(ticket.agentIds ?? []), event.by];
         break;
       }
       case "ticket.remove":
