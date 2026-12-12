@@ -300,6 +300,12 @@ test("with Enable Paseo tools off, or its setting unreadable, agents get no note
   assert.equal(unread.tools.length, progressTools.length);
 });
 
+test("ZCode agents get the tools but no note, since ZCode refuses to open with one", async () => {
+  const opened = (await sessionOpen({ provider: "zcode", tools: [], appendSystemPrompt: ["earlier"] })) as PluginSessionOpenRequest;
+  assert.deepEqual(opened.appendSystemPrompt, ["earlier"]);
+  assert.equal(opened.tools.length, progressTools.length);
+});
+
 test("helpers hidden from tabs and history-only opens get the tools but no note", async () => {
   for (const request of [{ background: true }, { purpose: "history" as const }]) {
     const opened = (await sessionOpen({ tools: [], ...request })) as PluginSessionOpenRequest;
