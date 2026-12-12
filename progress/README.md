@@ -102,7 +102,7 @@ Progress hands agents a tool for each common command, so recording progress need
 | `progress_finish`          | `finish`                                                                  |
 | `paseo_progress`           | Any command, given as the list of words you'd type after `paseo-progress` |
 
-Progress also adds a short note to each chat's instructions saying when to keep the dashboard: for a job of more than about five steps or 30 minutes, or one that makes files for you to look at, and not for answers, lookups or small edits. Only chats that get the tools get the note, so it needs **Enable Paseo tools** on. Helpers hidden from your tabs don't get it.
+Progress also adds a short note to each chat's instructions saying when to keep the dashboard: for a job of more than about five steps or 30 minutes, or one that makes files for you to look at, and not for answers, lookups or small edits. Only chats that get the tools get the note, so it needs **Enable Paseo tools** on. Helpers hidden from your tabs don't get it, and neither do ZCode chats, because ZCode won't open a chat with added instructions.
 
 Each tool runs the command inside the plugin, so it checks the same things and answers with the same words. Statuses and deliverable kinds are listed in the tool, so an agent can't send one the command doesn't know. Paths are relative to the agent's folder, like the command run there. Claude Code shows them as `mcp__paseo__progress_show` and so on, and holds them back until the agent searches for them. The skill tells agents to search.
 
@@ -193,6 +193,10 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 - Stale warnings and overdue times use the daemon host's clock.
 
 ## Changelog
+
+### 1.22.3
+
+- [Fixed] **ZCode agents open again.** Since 1.21.0, Progress added a note to each new agent's instructions saying when to use the Progress panel. ZCode refuses to open a chat whose instructions have any added text, so every ZCode chat failed to open. ZCode agents now open without the note. They still get the Progress tools.
 
 ### 1.22.2
 
