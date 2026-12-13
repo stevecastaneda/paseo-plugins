@@ -15,7 +15,17 @@ import { handleGetAttention, handleGetDashboard, handleListFolders, handleSetHis
 import { outsideDirectory, readProgress } from "./progress-file.ts";
 import { panelDashboardAt } from "./paths.ts";
 import { formatMinutes, formatTimeOfDay, formatWorkDone } from "../shared/format.ts";
-import { finishedToFold, headlineText, livenessOf, statusLineState, type Ticket } from "../shared/dashboard.ts";
+import {
+  anyAgentRunning,
+  finishedToFold,
+  headlineText,
+  livenessOf,
+  segmentMoves,
+  statusLineState,
+  ticketLiveness,
+  type Ticket,
+  workingAgentIds,
+} from "../shared/dashboard.ts";
 import { defaultLauncherPath, installLauncher, launcherStatus, paseoCommands } from "./launcher.ts";
 import { defaultSkillPaths, retiredSkillPaths, retireSkill, skillDocument, skillSource, skillStatus, syncSkill } from "./skill.ts";
 import {
@@ -327,7 +337,7 @@ test("tickets added and updated by the agent show up with ids, statuses, and the
 });
 
 function ticketsWith(...statuses: Ticket["status"][]) {
-  return statuses.map((status, index) => ({ id: `T0${index + 1}`, title: "", estimateMin: 10, status, statusSince: "", history: [] }));
+  return statuses.map((status, index) => ({ id: `T0${index + 1}`, title: "", estimateMin: 10, status, statusSince: "", history: [], agentIds: [] }));
 }
 
 function folded(...statuses: Ticket["status"][]) {
@@ -351,6 +361,39 @@ test("working items move only while an agent is running, hold still when it stop
   assert.equal(livenessOf({ stale: false }, true), "running");
   assert.equal(livenessOf({ stale: false }, false), "paused", "idle with a fresh update holds still");
   assert.equal(livenessOf({ stale: true }, false), "stalled");
+});
+
+test("a working ticket moves while an agent that wrote to it runs, even in another workspace, and goes by the workspace otherwise", () => {
+  for (const workspace of ["running", "paused", "stalled"] as const) {
+    assert.equal(ticketLiveness(workspace, true), "running", `a running agent of its own beats a ${workspace} workspace`);
+    assert.equal(ticketLiveness(workspace, false), workspace, "an idle or unknown agent leaves the workspace's rule");
+  }
+});
+
+test("the run counts every agent on its working tickets only, each once, and none on a ticket still waiting", () => {
+  const tickets: Pick<Ticket, "status" | "agentIds" | "waitingFor">[] = [
+    { status: "working", agentIds: ["helper-6"], waitingFor: { id: "T09", title: "Schema" } },
+    { status: "working" },
+    { status: "working", agentIds: ["lead", "helper-1"] },
+    { status: "working", agentIds: ["helper-1"] },
+    { status: "working", agentIds: ["helper-2"] },
+    { status: "working", agentIds: [] },
+    { status: "done", agentIds: ["helper-3"] },
+    { status: "blocked", agentIds: ["helper-4"] },
+    { status: "not_started", agentIds: ["helper-5"] },
+  ];
+  assert.deepEqual(workingAgentIds(tickets), ["lead", "helper-1", "helper-2"]);
+  assert.deepEqual(workingAgentIds([]), []);
+  assert.equal(anyAgentRunning(["lead", "helper-1"], new Set(["helper-1"])), true);
+  assert.equal(anyAgentRunning(["lead"], new Set(["helper-1"])), false);
+  assert.equal(anyAgentRunning(undefined, new Set(["helper-1"])), false, "a ticket from a host before 1.22.4 has no agents");
+});
+
+test("a bar segment shimmers only like its row spins: working, not waiting, while running", () => {
+  assert.equal(segmentMoves({ status: "working" }, "running"), true);
+  assert.equal(segmentMoves({ status: "working", waiting: true }, "running"), false, "a waiting ticket holds still even while its agent runs");
+  assert.equal(segmentMoves({ status: "working" }, "paused"), false);
+  assert.equal(segmentMoves({ status: "not_started" }, "running"), false);
 });
 
 test("the status line shows the liveness until every ticket is done, and a check after", () => {
@@ -523,14 +566,14 @@ test("a poll with the current version gets a short unchanged reply until the fil
   assert.notEqual(second.version, first.version);
 });
 
-test("the pill check returns only counts and run state", async (t) => {
+test("the pill check returns only counts, run state and the working tickets' agents", async (t) => {
   const w = await worktree(t);
   const context = { paseo: {} as PluginHandlerContext["paseo"] };
   const input = { workspaceId: "ws-1", workspaceDirectory: w.directory };
-  assert.deepEqual(await handleGetAttention(input, context), { configured: false, questions: 0, stuck: 0, run: "closed" });
+  assert.deepEqual(await handleGetAttention(input, context), { configured: false, questions: 0, stuck: 0, run: "closed", agents: [] });
   await w.run("start", "Run");
   await w.run("question", "ask", "Spacing", "Tighter?", "--option", "A=Yes | tighter", "--option", "B=No | as is", "--recommend", "A");
-  assert.deepEqual(await handleGetAttention(input, context), { configured: true, questions: 1, stuck: 0, run: "ticketsLeft" }, "no tickets yet");
+  assert.deepEqual(await handleGetAttention(input, context), { configured: true, questions: 1, stuck: 0, run: "ticketsLeft", agents: [] }, "no tickets yet");
   await w.run("ticket", "add", "Ticket 01", "--estimate", "10");
   await w.run("ticket", "add", "Ticket 02", "--estimate", "10");
   await w.run("ticket", "update", "T01", "--status", "done");
@@ -538,7 +581,7 @@ test("the pill check returns only counts and run state", async (t) => {
   await w.run("ticket", "update", "T02", "--status", "skipped");
   assert.deepEqual(
     await handleGetAttention(input, context),
-    { configured: true, questions: 1, stuck: 0, run: "ticketsSettled" },
+    { configured: true, questions: 1, stuck: 0, run: "ticketsSettled", agents: [] },
     "every ticket done or skipped, finish not called",
   );
   await w.run("question", "answer", "Q1", "A");

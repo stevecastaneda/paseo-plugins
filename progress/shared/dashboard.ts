@@ -52,6 +52,10 @@ export interface Ticket {
   source?: FileLink;
   // The Paseo agent that last added or updated it, when written from Paseo.
   agentId?: string;
+  // Every Paseo agent that added or updated it, progress reports included, first
+  // writer first. A lead's note on a helper's ticket doesn't drop the helper.
+  // Absent from a host before 1.22.4, whose dashboard the panel can still get.
+  agentIds?: string[];
   progress?: TicketProgress;
   // Every status, stage and note change, starting with when it was added.
   history: TicketChange[];
@@ -245,6 +249,30 @@ export function livenessOf(dashboard: Pick<Dashboard, "stale">, agentRunning: bo
   return dashboard.stale ? "stalled" : "paused";
 }
 
+// The agents that wrote to a working ticket that isn't waiting on another one,
+// the only kind that moves. A lead can hand tickets to helpers in their own
+// worktrees, so these may live in other workspaces.
+export function workingAgentIds(tickets: Pick<Ticket, "status" | "agentIds" | "waitingFor">[]): string[] {
+  return [...new Set(tickets.flatMap((ticket) => (ticket.status === "working" && !ticket.waitingFor ? (ticket.agentIds ?? []) : [])))];
+}
+
+// A bar segment shimmers like its row spins: working, not waiting on another
+// ticket, while it's running.
+export function segmentMoves(segment: Pick<ProgressSegment, "status" | "waiting">, liveness: Liveness): boolean {
+  return segment.status === "working" && !segment.waiting && liveness === "running";
+}
+
+// Whether any of these agents is in `running`.
+export function anyAgentRunning(agentIds: readonly string[] | undefined, running: ReadonlySet<string>): boolean {
+  return (agentIds ?? []).some((id) => running.has(id));
+}
+
+// A working ticket moves while any agent that wrote to it runs, wherever that
+// agent works. Without one Paseo knows running, it goes by the workspace like the rest.
+export function ticketLiveness(workspace: Liveness, agentRunning: boolean): Liveness {
+  return agentRunning ? "running" : workspace;
+}
+
 export type StatusLineState = "finished" | "settled" | Liveness;
 
 export function statusLineState(dashboard: Pick<Dashboard, "run" | "tickets">, liveness: Liveness): StatusLineState {
@@ -302,6 +330,7 @@ export function reduceProgress(
           waitsFor: event.waitsFor,
           source: event.source,
           agentId: event.by,
+          agentIds: event.by ? [event.by] : [],
         });
         break;
       case "ticket.update": {
@@ -332,6 +361,7 @@ export function reduceProgress(
         if (PROGRESS_FIELDS.some((field) => event[field] !== undefined)) ticket.progress = reportedProgress(ticket.progress, event);
         if (isSettled(ticket)) ticket.progress = undefined;
         if (event.by) ticket.agentId = event.by;
+        if (event.by && !ticket.agentIds?.includes(event.by)) ticket.agentIds = [...(ticket.agentIds ?? []), event.by];
         break;
       }
       case "ticket.remove":

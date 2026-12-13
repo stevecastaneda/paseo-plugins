@@ -148,6 +148,7 @@ function ticket(status: Ticket["status"]): Ticket {
     title: "Authored title",
     estimateMin: 10,
     status,
+    agentIds: [],
     statusSince: "2026-10-21T00:00:00Z",
     history: [],
   };

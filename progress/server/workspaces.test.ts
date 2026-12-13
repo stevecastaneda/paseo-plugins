@@ -148,6 +148,7 @@ test("a finished old run leaves the workspaces without lines once any workspace 
     questions: 0,
     stuck: 0,
     run: "closed",
+    agents: [],
   });
   assert.equal(await f.title(NOT_A_WORKSPACE_ID), "Old run", "the folder's own dashboard still shows it");
 });

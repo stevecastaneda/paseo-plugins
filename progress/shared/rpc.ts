@@ -32,7 +32,9 @@ export const getDashboard = defineRpc({
 });
 
 export type RunState = "closed" | "ticketsLeft" | "ticketsSettled";
-export type AttentionResult = { configured: boolean; questions: number; stuck: number; run: RunState };
+// `agents`: the agents that wrote to a working ticket (see workingAgentIds), so
+// the pill can spin while a helper in another worktree works on one.
+export type AttentionResult = { configured: boolean; questions: number; stuck: number; run: RunState; agents: string[] };
 
 export const getAttention = defineRpc({
   name: "progress.attention",
