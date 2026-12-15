@@ -44,7 +44,7 @@ function watchForeground(onChange: (foreground: boolean) => void): () => void {
     report();
     return () => doc.removeEventListener("visibilitychange", report);
   }
-  if (!AppState) return () => {};
+  if (!AppState?.isAvailable) return () => {};
   const subscription = AppState.addEventListener("change", (state) => onChange(state === "active"));
   onChange(AppState.currentState === "active");
   return () => subscription.remove();
