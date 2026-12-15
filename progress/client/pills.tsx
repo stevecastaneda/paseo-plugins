@@ -1,7 +1,7 @@
 import type { PluginButtonContentProps, PluginButtonIconProps, PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import React, { useEffect, useSyncExternalStore } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { type AttentionResult, getAttention } from "../shared/rpc";
 import { isIdle, type Pill, pillFor, runsElsewhere } from "./pill-state";
 import { observeDirectory, type PaseoAgentUpdate, type PaseoWorkspaceUpdate } from "./directory";
@@ -26,6 +26,28 @@ type Workspace = { id: string; workspaceDirectory?: string; projectRootPath: str
 
 function directoryOf(workspace: Workspace): string {
   return workspace.workspaceDirectory ?? workspace.projectRootPath;
+}
+
+type PageVisibility = {
+  visibilityState: string;
+  addEventListener(type: "visibilitychange", listener: () => void): void;
+  removeEventListener(type: "visibilitychange", listener: () => void): void;
+};
+
+// Calls back with whether the app is in front, now and on every change.
+function watchForeground(onChange: (foreground: boolean) => void): () => void {
+  if (Platform.OS === "web") {
+    const doc = (globalThis as { document?: PageVisibility }).document;
+    if (!doc) return () => {};
+    const report = () => onChange(doc.visibilityState === "visible");
+    doc.addEventListener("visibilitychange", report);
+    report();
+    return () => doc.removeEventListener("visibilitychange", report);
+  }
+  if (!AppState) return () => {};
+  const subscription = AppState.addEventListener("change", (state) => onChange(state === "active"));
+  onChange(AppState.currentState === "active");
+  return () => subscription.remove();
 }
 
 // A pill above the message box for every agent whose workspace has something
@@ -58,6 +80,7 @@ export function contributePills(client: PluginClientContext) {
   const checkedAt = new Map<string, number>();
   let agents: Array<{ id: string; workspaceId?: string | null; status?: string }> = [];
   let stopped = false;
+  let foreground = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   // The rule doesn't count <LocalizedPillIcon />, which closes over this scope, as a use of it.
@@ -182,7 +205,7 @@ export function contributePills(client: PluginClientContext) {
   // Only workspaces with an agent can show a pill, so only those are read.
   const refresh = async (workspaceId: string) => {
     const directory = workspaces.get(workspaceId);
-    if (stopped || !directory || pending.has(workspaceId)) return;
+    if (stopped || !foreground || !directory || pending.has(workspaceId)) return;
     pending.add(workspaceId);
     checkedAt.set(workspaceId, Date.now());
     try {
@@ -276,6 +299,13 @@ export function contributePills(client: PluginClientContext) {
     redrawIcons();
     publish();
   });
+  // No one sees a pill while the app is in the background, so nothing is read
+  // then. Coming back checks every worktree at once.
+  const stopForeground = watchForeground((next) => {
+    const returning = next && !foreground;
+    foreground = next;
+    if (returning) for (const workspaceId of watched()) void refresh(workspaceId);
+  });
   timer = setTimeout(sync, PILL_POLL_MS);
 
   return () => {
@@ -283,6 +313,7 @@ export function contributePills(client: PluginClientContext) {
     stopWorkspaces();
     stopAgents();
     stopVisibility();
+    stopForeground();
     if (timer) clearTimeout(timer);
     for (const { pill } of pills.values()) pill.remove();
     pills.clear();

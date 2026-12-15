@@ -15,6 +15,7 @@ export function dashboardQueryOptions(
   workspaceId: string,
   directory: string | null,
   previous?: () => DashboardResult | undefined,
+  onScreen = true,
 ) {
   return {
     queryKey: ["progress", "dashboard", hostId, workspaceId, directory],
@@ -23,15 +24,22 @@ export function dashboardQueryOptions(
       const result = await fetchDashboard({ workspaceId, workspaceDirectory: directory!, ...(last ? { since: last.version } : {}) });
       return "unchanged" in result && last ? last : (result as DashboardResult);
     },
-    enabled: Boolean(directory),
+    enabled: Boolean(directory) && onScreen,
     staleTime: POLL_MS,
     refetchInterval: POLL_MS,
   };
 }
 
-export function useDashboard(hostId: string, workspaceId: string, directory: string | null) {
+export function useDashboard(hostId: string, workspaceId: string, directory: string | null, onScreen = true) {
   const fetchDashboard = useRpc(getDashboard);
   const queryClient = useQueryClient();
-  const options = dashboardQueryOptions(fetchDashboard, hostId, workspaceId, directory, () => queryClient.getQueryData<DashboardResult>(options.queryKey));
+  const options = dashboardQueryOptions(
+    fetchDashboard,
+    hostId,
+    workspaceId,
+    directory,
+    () => queryClient.getQueryData<DashboardResult>(options.queryKey),
+    onScreen,
+  );
   return useQuery(options);
 }

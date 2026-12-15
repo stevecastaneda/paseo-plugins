@@ -63,9 +63,9 @@ function WorkspaceProgress({ theme, workspaceId, host, layout, navigation, openS
   // agent waiting on background subagents counts as idle, so those subagents record
   // progress themselves (see the skill).
   const agentRunning = useWorkspace(workspaceId, (workspace) => workspace.status === "running") ?? false;
-  const query = useDashboard(host.id, workspaceId, directory);
+  const { onScreen, reportWidth } = usePanelOnScreen(workspaceId);
+  const query = useDashboard(host.id, workspaceId, directory, onScreen);
   const result = query.data ?? null;
-  const reportWidth = usePanelOnScreen(workspaceId);
   const [narrow, setNarrow] = useState(false);
 
   return (

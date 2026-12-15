@@ -35,9 +35,11 @@ function change(workspaceId: string, by: number) {
 
 // Paseo tells panels nothing about being hidden, but on web it hides them with
 // display: none, which lays them out at width 0. Native hides some panels
-// without changing their size, so the pill ignores this there.
-export function usePanelOnScreen(workspaceId: string): (width: number) => void {
+// without changing their size, so the pill ignores this there. The panel also
+// stops reading while it's hidden: the desktop and web apps keep up to 10
+// recent workspaces mounted out of sight.
+export function usePanelOnScreen(workspaceId: string): { onScreen: boolean; reportWidth: (width: number) => void } {
   const [onScreen, setOnScreen] = useState(false);
   useEffect(() => (onScreen ? panelShown(workspaceId) : undefined), [workspaceId, onScreen]);
-  return useCallback((width: number) => setOnScreen(width > 0), []);
+  return { onScreen, reportWidth: useCallback((width: number) => setOnScreen(width > 0), []) };
 }

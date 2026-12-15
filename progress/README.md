@@ -194,6 +194,10 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 
 ## Changelog
 
+### 1.22.5
+
+- [Fixed] **Fewer reads when nothing is on screen.** The desktop and web apps keep your last 10 workspaces open in the background, and each hidden Progress panel kept reading its dashboard every 3 seconds. A hidden panel now stops until you show it again. The pills above the message box also stop checking while the Paseo window is minimized or in a background tab, and check every workspace as soon as you come back. With many workspaces, this cuts the requests Progress sends to the daemon. Thanks to @122yjs for the report (#176).
+
 ### 1.22.4
 
 - [Fixed] **Tickets handed to helpers spin while the helper works.** A working ticket spun only while an agent in the panel's own worktree was running. When a lead agent handed tickets to helpers in other worktrees and waited, every working ticket held still and the run could warn it was stale. Now a working ticket also spins while any agent that added or updated it is running, in any workspace, so a lead's note on a helper's ticket doesn't stop it. A helper in another worktree counts once its updates land in the lead's progress file, which means it runs `paseo-progress` from inside the lead's worktree with the lead's `PASEO_WORKSPACE_ID`. A helper that uses the Progress tools in its own worktree still writes to that worktree's dashboard. The line under the title, the stale warning and the pill above the message box count those agents too. Tickets without an agent, or with one Paseo doesn't know, go by the worktree as before.

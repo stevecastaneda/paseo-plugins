@@ -9,6 +9,7 @@ const directory = fileURLToPath(new URL("..", import.meta.url));
 
 // The harness runs plugin code in its own realm; compare plain copies.
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+const fetchNothing = async () => ({ configured: false });
 
 test("registers the Progress panel and a Command Center item that opens it as a tab", async () => {
   const h = clientHarness(directory);
@@ -78,6 +79,50 @@ test("the panel polls only once the workspace directory is known and shares one 
   assert.equal((first.getCurrentResult().data as any)?.dashboard.workspaceDirectory, "/w");
   for (const stop of stops) stop();
   cache.clear();
+});
+
+test("a panel out of sight stops reading the dashboard", () => {
+  const { dashboardQueryOptions } = clientHarness(directory).load("client/dashboard-query.ts");
+  assert.equal(dashboardQueryOptions(fetchNothing, "host", "w", "/w", undefined, false).enabled, false);
+  assert.equal(dashboardQueryOptions(fetchNothing, "host", "w", "/w", undefined, true).enabled, true);
+});
+
+test("pills read nothing while the app is in the background and check every worktree on return", async () => {
+  const page = { visibilityState: "visible", listeners: new Set<() => void>() };
+  const document = {
+    get visibilityState() {
+      return page.visibilityState;
+    },
+    addEventListener: (_type: string, listener: () => void) => page.listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) => page.listeners.delete(listener),
+  };
+  const setPage = (state: string) => {
+    page.visibilityState = state;
+    for (const listener of page.listeners) listener();
+  };
+  const h = clientHarness(directory, {}, { document });
+  const { contributePills, PILL_POLL_MS } = h.load("client/pills.tsx");
+  h.responses["progress.attention"] = openRun();
+  const stop = contributePills(h.client);
+  h.agents.bootstrap([{ agent: { id: "a", workspaceId: "w" } }, { agent: { id: "b", workspaceId: "v" } }]);
+  h.workspaces.bootstrap([
+    { id: "w", workspaceDirectory: "/w", projectRootPath: "/w" },
+    { id: "v", workspaceDirectory: "/v", projectRootPath: "/v" },
+  ]);
+  await h.flush();
+  const reads = () => h.requests.filter((request) => request.name === "progress.attention").length;
+  setPage("hidden");
+  const hiddenAt = reads();
+  for (let poll = 0; poll < 3; poll++) {
+    await h.tick(PILL_POLL_MS);
+    await h.flush();
+  }
+  assert.equal(reads(), hiddenAt, "no reads while hidden");
+  setPage("visible");
+  await h.flush();
+  assert.equal(reads() - hiddenAt, 2, "both worktrees are checked on return");
+  stop();
+  assert.equal(page.listeners.size, 0, "the visibility listener is removed");
 });
 
 test("an unchanged reply keeps the dashboard the panel already has", async () => {
