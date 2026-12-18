@@ -72,6 +72,7 @@ const LANGUAGE_LABELS: Record<Exclude<LanguagePreference, "system">, string> = {
   es: "Español",
   ko: "한국어",
   "zh-CN": "简体中文",
+  "zh-TW": "繁體中文",
 };
 
 function DisplaySettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
