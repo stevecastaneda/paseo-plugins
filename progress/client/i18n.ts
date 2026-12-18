@@ -6,9 +6,10 @@ import { messages as en } from "./locales/en";
 import { messages as es } from "./locales/es";
 import { messages as ko } from "./locales/ko";
 import { messages as zhCN } from "./locales/zh-CN";
+import { messages as zhTW } from "./locales/zh-TW";
 
 export type { ProgressMessages } from "./messages";
-export type ProgressLocale = "en" | "es" | "ko" | "zh-CN";
+export type ProgressLocale = "en" | "es" | "ko" | "zh-CN" | "zh-TW";
 
 export function systemLocale(): string {
   try {
@@ -27,13 +28,14 @@ export function resolveLocale(preference: LanguagePreference, system = systemLoc
   const singleton = rest.findIndex((part) => part.length === 1);
   const subtags = singleton === -1 ? rest : rest.slice(0, singleton);
   if (language !== "zh") return "en";
-  // A script tag beats the region: zh-Hans-HK is Simplified.
+  // A script tag beats the region: zh-Hans-HK is Simplified, zh-Hant-CN is Traditional.
   if (subtags.includes("hans")) return "zh-CN";
-  if (subtags.includes("hant")) return "en";
-  return subtags.length === 0 || subtags.some((part) => ["cn", "sg"].includes(part)) ? "zh-CN" : "en";
+  if (subtags.includes("hant")) return "zh-TW";
+  if (subtags.length === 0 || subtags.some((part) => ["cn", "sg"].includes(part))) return "zh-CN";
+  return subtags.some((part) => ["tw", "hk", "mo"].includes(part)) ? "zh-TW" : "en";
 }
 
-const MESSAGES: Record<ProgressLocale, ProgressMessages> = { en, es, ko, "zh-CN": zhCN };
+const MESSAGES: Record<ProgressLocale, ProgressMessages> = { en, es, ko, "zh-CN": zhCN, "zh-TW": zhTW };
 
 export function messagesFor(locale: ProgressLocale): ProgressMessages {
   return MESSAGES[locale];
