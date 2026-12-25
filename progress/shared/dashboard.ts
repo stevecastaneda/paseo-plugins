@@ -24,8 +24,6 @@ export interface TicketChange {
 export interface TicketProgress {
   // 0 to 100.
   percent?: number;
-  // When it expects to be done.
-  eta?: string;
   // Where the work is, like "Step 26000/36400".
   detail?: string;
   // When it last reported.
@@ -35,14 +33,10 @@ export interface TicketProgress {
 export interface Ticket {
   id: string;
   title: string;
-  estimateMin: number;
   status: TicketStatus;
   // When the ticket entered its current status.
   statusSince: string;
-  // When the ticket last started working.
-  workingSince?: string;
   stage?: string;
-  stageSince?: string;
   note?: string;
   // The ticket this one waits for, while that ticket isn't done or skipped yet.
   // Waiting is the order of work, not a problem, so it never counts as stuck.
@@ -63,8 +57,6 @@ export interface Ticket {
 
 export type StuckItem =
   | { kind: "blocked"; key: string; ticketId: string; title: string; since: string; note?: string }
-  // A working ticket with no update for longer than its estimate. `since` is its last update.
-  | { kind: "overdue"; key: string; ticketId: string; title: string; since: string; estimateMin: number }
   | { kind: "manual"; key: string; id: string; ticketId?: string; title: string; reason: string; since: string };
 
 export interface Question {
@@ -126,7 +118,6 @@ export interface FileIssue {
 
 export interface ProgressSegment {
   id: string;
-  estimateMin: number;
   status: TicketStatus;
   waiting?: boolean;
   // The share of a ticket not done yet that its job reports done, 0 to 1.
@@ -155,11 +146,9 @@ export interface Dashboard {
   activity: Activity[];
   // `by` is the Paseo agent that set it, when set from Paseo.
   ticker: { text: string; since: string; by?: string } | null;
-  // Share of estimated minutes in done tickets, plus the reported share of
-  // each ticket not done yet. Skipped tickets are left out.
-  // `tookMin`: once every counted ticket is done, the real time from the run's
-  // start to the last one finishing.
-  progress: { percent: number; doneMin: number; totalMin: number; tookMin?: number; segments: ProgressSegment[] };
+  // Share of tickets done, plus the reported share of each ticket not done yet.
+  // Every ticket counts the same. Skipped tickets are left out.
+  progress: { percent: number; segments: ProgressSegment[] };
   tickets: Ticket[];
   issues: FileIssue[];
 }
@@ -320,12 +309,9 @@ export function reduceProgress(
         tickets.set(event.id, {
           id: event.id,
           title: event.title,
-          estimateMin: event.estimateMin,
           status: event.status ?? "not_started",
           statusSince: event.ts,
-          workingSince: event.status === "working" ? event.ts : undefined,
           stage: event.stage,
-          stageSince: event.stage ? event.ts : undefined,
           history: [{ at: event.ts, status: event.status ?? "not_started", ...(event.stage ? { stage: event.stage } : {}) }],
           waitsFor: event.waitsFor,
           source: event.source,
@@ -340,7 +326,6 @@ export function reduceProgress(
           break;
         }
         if (event.title !== undefined) ticket.title = event.title;
-        if (event.estimateMin !== undefined) ticket.estimateMin = event.estimateMin;
         const change: TicketChange = { at: event.ts };
         if (event.status !== undefined && event.status !== ticket.status) change.status = event.status;
         if (event.stage !== undefined && event.stage !== (ticket.stage ?? "")) change.stage = event.stage;
@@ -349,12 +334,8 @@ export function reduceProgress(
         if (event.status !== undefined && event.status !== ticket.status) {
           ticket.status = event.status;
           ticket.statusSince = event.ts;
-          if (event.status === "working") ticket.workingSince = event.ts;
         }
-        if (event.stage !== undefined && event.stage !== (ticket.stage ?? "")) {
-          ticket.stage = event.stage || undefined;
-          ticket.stageSince = event.stage ? event.ts : undefined;
-        }
+        if (event.stage !== undefined) ticket.stage = event.stage || undefined;
         if (event.note !== undefined) ticket.note = event.note || undefined;
         if (event.waitsFor !== undefined) ticket.waitsFor = event.waitsFor || undefined;
         if (event.source !== undefined) ticket.source = event.source || undefined;
@@ -452,7 +433,7 @@ export function reduceProgress(
     ticket.waitingFor = other && !isSettled(other) && !isSettled(ticket) ? { id: other.id, title: other.title } : undefined;
   }
   const itemLabel = run?.itemLabel ?? "Ticket";
-  const stuck = stuckItems(list, [...activity.values()], [...manualStuck.values()], time.reached);
+  const stuck = stuckItems(list, [...manualStuck.values()]);
   const allQuestions = [...questions.values()];
   const open = allQuestions.filter((question) => !question.answer);
   // A finished run has nothing left to stall, so it never goes stale.
@@ -471,7 +452,7 @@ export function reduceProgress(
       const ticket = deliverable.ticketId ? tickets.get(deliverable.ticketId) : undefined;
       return ticket ? { ...deliverable, ticketLabel: shortTitle(ticket.title) } : deliverable;
     }),
-    progress: progress(list, run?.startedAt),
+    progress: progress(list),
     tickets: list,
     issues: issues.sort((a, b) => a.line - b.line),
   };
@@ -502,32 +483,22 @@ function nextIds(all: ProgressEvent[], inRun: ProgressEvent[]): NextIds {
 // A report changes only the fields it names; "" clears one. Nothing left is no progress.
 function reportedProgress(current: TicketProgress | undefined, event: Extract<ProgressEvent, { type: "ticket.update" }>): TicketProgress | undefined {
   const percent = event.progress === undefined ? current?.percent : event.progress === "" ? undefined : event.progress;
-  const eta = event.eta === undefined ? current?.eta : event.eta || undefined;
   const detail = event.detail === undefined ? current?.detail : event.detail || undefined;
-  if (percent === undefined && !eta && !detail) return undefined;
-  return { ...(percent !== undefined ? { percent } : {}), ...(eta ? { eta } : {}), ...(detail ? { detail } : {}), at: event.ts };
+  if (percent === undefined && !detail) return undefined;
+  return { ...(percent !== undefined ? { percent } : {}), ...(detail ? { detail } : {}), at: event.ts };
 }
 
-function progress(tickets: Ticket[], startedAt: string | undefined): Dashboard["progress"] {
+function progress(tickets: Ticket[]): Dashboard["progress"] {
   const counted = tickets.filter((ticket) => ticket.status !== "skipped");
-  const totalMin = counted.reduce((sum, ticket) => sum + ticket.estimateMin, 0);
   // A ticket not done yet counts with the share its job reports done.
   const reported = (ticket: Ticket) => (ticket.progress?.percent ?? 0) / 100;
-  const doneMin = counted.reduce((sum, ticket) => sum + ticket.estimateMin * (ticket.status === "done" ? 1 : reported(ticket)), 0);
-  const allCountedDone = counted.length > 0 && counted.every((ticket) => ticket.status === "done");
-  // All done: the last ticket to settle, done or skipped, ended the work.
-  const allDone = allCountedDone && tickets.every(isSettled);
-  const endedAt = Math.max(...tickets.map((ticket) => Date.parse(ticket.statusSince)));
-  const percent = totalMin ? Math.round((doneMin / totalMin) * 100) : 0;
+  const done = counted.reduce((sum, ticket) => sum + (ticket.status === "done" ? 1 : reported(ticket)), 0);
+  const percent = counted.length ? Math.round((done / counted.length) * 100) : 0;
   return {
     // 100% only once every ticket is done, whatever the reports round to.
-    percent: allCountedDone ? percent : Math.min(percent, 99),
-    doneMin,
-    totalMin,
-    tookMin: allDone && startedAt ? Math.max(0, (endedAt - Date.parse(startedAt)) / 60_000) : undefined,
+    percent: counted.every((ticket) => ticket.status === "done") ? percent : Math.min(percent, 99),
     segments: counted.map((ticket) => ({
       id: ticket.id,
-      estimateMin: ticket.estimateMin,
       status: ticket.status,
       waiting: Boolean(ticket.waitingFor),
       ...(ticket.progress?.percent !== undefined ? { reported: reported(ticket) } : {}),
@@ -535,39 +506,12 @@ function progress(tickets: Ticket[], startedAt: string | undefined): Dashboard["
   };
 }
 
-function lastTicketUpdate(ticket: Ticket, activity: Activity[]): number {
-  return Math.max(
-    ...ticket.history.map((change) => Date.parse(change.at)),
-    ...(ticket.progress ? [Date.parse(ticket.progress.at)] : []),
-    ...activity.filter((entry) => entry.ticketId === ticket.id).map((entry) => Date.parse(entry.at)),
-  );
-}
-
-function stuckItems(
-  tickets: Ticket[],
-  activity: Activity[],
-  manual: Array<{ id: string; reason: string; ticket?: string; since: string }>,
-  reached: (at: number) => boolean,
-): StuckItem[] {
+function stuckItems(tickets: Ticket[], manual: Array<{ id: string; reason: string; ticket?: string; since: string }>): StuckItem[] {
   const items: StuckItem[] = [];
   for (const ticket of tickets) {
     // Blocked only on another ticket in the run is waiting, not stuck.
     if (ticket.status === "blocked" && !ticket.waitingFor) {
       items.push({ kind: "blocked", key: `blocked:${ticket.id}`, ticketId: ticket.id, title: ticket.title, since: ticket.statusSince, note: ticket.note });
-    } else if (ticket.status === "working") {
-      // Any sign of work resets the clock: a status, stage or note change, a progress report, or activity tagged to the ticket.
-      const lastUpdate = lastTicketUpdate(ticket, activity);
-      // Overdue once more than the estimate has passed, so a millisecond after it.
-      if (reached(lastUpdate + ticket.estimateMin * 60_000 + 1)) {
-        items.push({
-          kind: "overdue",
-          key: `overdue:${ticket.id}`,
-          ticketId: ticket.id,
-          title: ticket.title,
-          since: new Date(lastUpdate).toISOString(),
-          estimateMin: ticket.estimateMin,
-        });
-      }
     }
   }
   for (const item of manual) {
@@ -641,7 +585,7 @@ export const EMPTY_DASHBOARD: Dashboard = {
   deliverables: [],
   activity: [],
   ticker: null,
-  progress: { percent: 0, doneMin: 0, totalMin: 0, segments: [] },
+  progress: { percent: 0, segments: [] },
   tickets: [],
   issues: [],
 };

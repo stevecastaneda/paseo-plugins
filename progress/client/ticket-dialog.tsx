@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Text, View } from "react-native";
 import { anyAgentRunning, type Dashboard, type Liveness, type Ticket, ticketLiveness } from "../shared/dashboard";
 import { useRunningAgentIds } from "./agents-running";
-import { formatClientMinutes, formatClientTimeOfDay, formatClientWorkDone, timelineLabel } from "./i18n";
+import { formatClientTimeOfDay, timelineLabel } from "./i18n";
 import { type Link, ticketStory, type TimelineStep } from "../shared/ticket-story";
 import { type Attachment, AttachmentList, deliverableAttachment, ticketSourceAttachment } from "./attachments";
 import { StackedDialog } from "./dialog-stack";
@@ -14,7 +14,6 @@ import { PressableRow } from "./row";
 import { StillDot, WorkingIcon } from "./spinner";
 import { StatusBadge } from "./status-badge";
 import { type TabEntry, TabStrip } from "./tabs";
-import { TimeBar } from "./time-bar";
 import { ReportedProgressPanel } from "./reported-progress";
 import { WriteUp } from "./write-up";
 import { useProgressLanguage } from "./language";
@@ -94,7 +93,6 @@ export function TicketStoryView({
     },
     now,
   );
-  const over = story.workedMin - ticket.estimateMin >= 1;
   const byTime = [...story.questions, ...story.activity].some((item) => item.link === "by-time");
   const source = ticketSourceAttachment(ticket);
   // The ticker is run-wide: it's about this ticket when this ticket's agent set
@@ -239,23 +237,15 @@ export function TicketStoryView({
   };
   return (
     <View style={{ gap: 20 }}>
-      {/* The summary: where it stands, how its time compares to the estimate, and who's on it. */}
+      {/* The summary: where it stands, and who's on it. */}
       <View style={{ gap: 10 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <StatusBadge colors={colors} status={ticket.status} waiting={Boolean(ticket.waitingFor)} />
           <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: colors.foreground, fontSize: 13, lineHeight: 18 }}>
             {detail}
           </Text>
-          <Text
-            accessibilityLabel={m.workedEstimate(formatClientMinutes(locale, story.workedMin), formatClientMinutes(locale, ticket.estimateMin))}
-            style={{ color: over ? colors.statusDanger : colors.foregroundMuted, fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"] }}
-          >
-            {formatClientWorkDone(locale, story.workedMin, ticket.estimateMin)}
-          </Text>
         </View>
-        {/* A job's own progress says more than time against the estimate, so it takes the bar's place. */}
         {ticket.progress ? <ReportedProgressPanel colors={colors} progress={ticket.progress} now={now} /> : null}
-        {ticket.progress?.percent === undefined ? <TimeBar colors={colors} workedMin={story.workedMin} estimateMin={ticket.estimateMin} /> : null}
         {ticker ? (
           <Text accessibilityLiveRegion="polite" style={{ color: colors.foregroundMuted, fontSize: 13, lineHeight: 19 }}>
             {ticker}
@@ -358,8 +348,7 @@ function Marker({ colors, step }: { colors: Colors; step: TimelineStep & { waiti
   return <Icon name={icon.name} size={12} color={icon.color} />;
 }
 
-// One line per step: its status icon, what it was, when it began and how long
-// it took.
+// One line per step: its status icon, what it was and when it began.
 function TimelineRow({
   colors,
   step,
@@ -374,8 +363,7 @@ function TimelineRow({
   liveness: Liveness;
 }) {
   const { messages: m, locale } = useProgressLanguage();
-  const current = last && step.minutes !== null;
-  const working = current && step.status === "working";
+  const working = last && step.status === "working";
   return (
     <View style={{ paddingVertical: 4, gap: 2 }}>
       {/* Same 14px slot and gap as attachment rows, so text lines up across sections. */}
@@ -390,20 +378,6 @@ function TimelineRow({
         </Text>
         <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"] }}>
           {formatClientTimeOfDay(locale, step.at, now)}
-        </Text>
-        {/* A fixed column, so durations line up down the list. */}
-        <Text
-          numberOfLines={1}
-          style={{
-            minWidth: 84,
-            textAlign: "right",
-            color: current ? colors.foreground : colors.foregroundMuted,
-            fontSize: 12,
-            lineHeight: 18,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {step.minutes !== null ? (current ? m.soFar(formatClientMinutes(locale, step.minutes)) : formatClientMinutes(locale, step.minutes)) : ""}
         </Text>
       </View>
       {step.notes.map((note, index) => (

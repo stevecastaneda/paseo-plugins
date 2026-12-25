@@ -50,12 +50,6 @@ export function formatClientMinutes(locale: ProgressLocale, totalMin: number): s
   return !hours ? m.minutes(minutes) : minutes ? m.hoursMinutes(hours, minutes) : m.hours(hours);
 }
 
-export function formatClientWorkDone(locale: ProgressLocale, doneMin: number, totalMin: number, tookMin?: number): string {
-  if (tookMin !== undefined) return formatClientMinutes(locale, tookMin);
-  const m = messagesFor(locale);
-  return m.workDone(doneMin < 1 ? m.zeroMinutes : formatClientMinutes(locale, doneMin), formatClientMinutes(locale, totalMin));
-}
-
 export function formatClientClock(locale: ProgressLocale, iso: string): string {
   return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 }
@@ -76,15 +70,6 @@ export function formatClientAgo(locale: ProgressLocale, iso: string, nowMs: numb
 // "73%" or "71.4%", in the locale's digits.
 export function formatClientPercent(locale: ProgressLocale, percent: number): string {
   return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(percent / 100);
-}
-
-// When a job expects to be done: how long is left ("16m left", or "due 3m ago"
-// once past) and the clock time ("done around 4:10 PM").
-export function formatClientEta(locale: ProgressLocale, iso: string, nowMs: number): { left: string; around: string; past: boolean } {
-  const m = messagesFor(locale);
-  const minutes = (Date.parse(iso) - nowMs) / 60_000;
-  const left = minutes >= 1 ? m.timeLeft(formatClientMinutes(locale, minutes)) : minutes > -1 ? m.dueNow : m.dueAgo(formatClientMinutes(locale, -minutes));
-  return { left, around: m.doneAround(formatClientTimeOfDay(locale, iso, nowMs)), past: minutes <= -1 };
 }
 
 export function clientHeadline(locale: ProgressLocale, dashboard: Dashboard): HeadlinePart[] {

@@ -48,10 +48,9 @@ async function worktree(t: TestContext) {
 test("each Progress tool records what its command would, under the calling agent", async (t) => {
   const w = await worktree(t);
   assert.equal((await w.call("progress_start", { title: "Export", subtitle: "CSV and PDF", itemLabel: "Step" })).isError, false);
-  assert.match((await w.call("progress_ticket_add", { title: "Step 01: Button", estimateMinutes: 30 })).text!, /^Added T01: Step 01: Button \(30m\)/);
+  assert.match((await w.call("progress_ticket_add", { title: "Step 01: Button" })).text!, /^Added T01: Step 01: Button$/);
   await w.call("progress_ticket_add", {
     title: "Step 02: File",
-    estimateMinutes: 90,
     status: "not_started",
     waitsFor: "t01",
     source: "https://example.com/issues/4",
@@ -73,10 +72,7 @@ test("each Progress tool records what its command would, under the calling agent
     { status: "working", stage: "Build", note: "--dry-run first", agentId: "agent-7" },
     "a value starting with dashes stays a value",
   );
-  assert.deepEqual(
-    { estimateMin: second.estimateMin, waitsFor: second.waitsFor, source: second.source },
-    { estimateMin: 90, waitsFor: "T01", source: { url: "https://example.com/issues/4" } },
-  );
+  assert.deepEqual({ waitsFor: second.waitsFor, source: second.source }, { waitsFor: "T01", source: { url: "https://example.com/issues/4" } });
 
   // Relative paths resolve against the agent's folder, like the command run there.
   const asked = await w.call(
@@ -148,9 +144,6 @@ test("a bad input comes back as an error with the command's message, and records
   const unknown = await w.call("progress_ticket_update", { id: "T09", status: "done" });
   assert.equal(unknown.isError, true);
   assert.match(unknown.text!, /^No ticket T09 in this run\. Tickets: none\.\nUsage: paseo-progress ticket update/);
-  const zero = await w.call("progress_ticket_add", { title: "Ticket 01: Button", estimateMinutes: 0 });
-  assert.equal(zero.isError, true);
-  assert.match(zero.text!, /^--estimate must be a whole number of minutes, like 90\./);
   const letter = await w.call("progress_question_ask", {
     title: "Color",
     question: "Which?",
@@ -250,8 +243,8 @@ test("the note after a question names the answer tool's fields", () => {
 test("a ticket added through the tool can start in a stage", async (t) => {
   const w = await worktree(t);
   await w.call("progress_start", { title: "Bug" });
-  const added = await w.call("progress_ticket_add", { title: "Step 01: Reproduce it", estimateMinutes: 20, status: "working", stage: "Verify" });
-  assert.equal(added.text, "Added T01: Step 01: Reproduce it (20m), stage Verify");
+  const added = await w.call("progress_ticket_add", { title: "Step 01: Reproduce it", status: "working", stage: "Verify" });
+  assert.equal(added.text, "Added T01: Step 01: Reproduce it, stage Verify");
   assert.equal((await w.dashboard()).tickets[0].stage, "Verify");
 });
 

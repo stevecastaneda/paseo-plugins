@@ -14,7 +14,7 @@ import { runCli } from "./cli.ts";
 import { handleGetAttention, handleGetDashboard, handleListFolders, handleSetHistoryFolder } from "./dashboard.ts";
 import { outsideDirectory, readProgress } from "./progress-file.ts";
 import { panelDashboardAt } from "./paths.ts";
-import { formatMinutes, formatTimeOfDay, formatWorkDone } from "../shared/format.ts";
+import { formatMinutes } from "../shared/format.ts";
 import {
   anyAgentRunning,
   finishedToFold,
@@ -128,7 +128,7 @@ test("a line cut short by a killed command doesn't swallow the next event", asyn
 test("bad values get a usage message, not a schema dump", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");
-  await w.run("ticket", "add", "Ticket 01", "--estimate", "30");
+  await w.run("ticket", "add", "Ticket 01");
   const result = await w.run("ticket", "update", "T01", "--title", "");
   assert.equal(result.code, 1);
   assert.match(result.text, /Usage: paseo-progress ticket update/);
@@ -137,9 +137,9 @@ test("bad values get a usage message, not a schema dump", async (t) => {
 test("a ticket can't wait for one that already waits for it", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");
-  await w.run("ticket", "add", "Ticket 01", "--estimate", "30");
-  await w.run("ticket", "add", "Ticket 02", "--estimate", "30", "--waits-for", "T01");
-  await w.run("ticket", "add", "Ticket 03", "--estimate", "30", "--waits-for", "T02");
+  await w.run("ticket", "add", "Ticket 01");
+  await w.run("ticket", "add", "Ticket 02", "--waits-for", "T01");
+  await w.run("ticket", "add", "Ticket 03", "--waits-for", "T02");
   const result = await w.run("ticket", "update", "T01", "--waits-for", "T03");
   assert.equal(result.code, 1);
   assert.match(result.text, /neither could start/);
@@ -160,7 +160,7 @@ test("finish closes the run only once everything is settled, and keeps it on the
   const w = await worktree(t);
   assert.equal((await w.run("finish", "Nothing yet")).code, 1, "no run to finish");
   await w.run("start", "Export");
-  await w.run("ticket", "add", "Ticket 01", "--estimate", "30");
+  await w.run("ticket", "add", "Ticket 01");
   await w.run("question", "ask", "Format", "CSV or JSON?", "--recommend", "CSV");
   await w.run("stuck", "set", "Staging is down");
   const refused = await w.run("finish", "Shipped");
@@ -181,7 +181,7 @@ test("finish closes the run only once everything is settled, and keeps it on the
   assert.equal(dashboard.stale, false);
   assert.match((await w.run("show")).text, /Finished .*: Shipped the CSV export\nThis run is closed/);
 
-  const after = await w.run("ticket", "add", "Ticket 02", "--estimate", "10");
+  const after = await w.run("ticket", "add", "Ticket 02");
   assert.equal(after.code, 1);
   assert.match(after.text, /The run "Export" is finished\. Start new work with: paseo-progress start/);
   assert.equal((await w.run("start", "Next job")).code, 0);
@@ -191,8 +191,8 @@ test("finish closes the run only once everything is settled, and keeps it on the
 test("a ticket's story: its stages with durations, and what belongs to it exactly or by time", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Export");
-  await w.run("ticket", "add", "Ticket 01: CSV", "--estimate", "30");
-  await w.run("ticket", "add", "Ticket 02: JSON", "--estimate", "30");
+  await w.run("ticket", "add", "Ticket 01: CSV");
+  await w.run("ticket", "add", "Ticket 02: JSON");
   await w.run("activity", "add", "Run-wide kickoff");
   w.at(10);
   await w.run("ticket", "update", "T01", "--status", "working", "--stage", "Build");
@@ -222,16 +222,15 @@ test("a ticket's story: its stages with durations, and what belongs to it exactl
     minutes(50).getTime(),
   );
   assert.deepEqual(
-    story.timeline.map((step) => [step.label, step.minutes === null ? null : Math.round(step.minutes)]),
+    story.timeline.map((step) => [step.label, step.at]),
     [
-      [{ kind: "added" }, 10],
-      [{ kind: "stage", stage: "Build" }, 15],
-      [{ kind: "stage", stage: "Review" }, 15],
-      [{ kind: "status", status: "done" }, null],
+      [{ kind: "added" }, minutes(0).toISOString()],
+      [{ kind: "stage", stage: "Build" }, minutes(10).toISOString()],
+      [{ kind: "stage", stage: "Review" }, minutes(25).toISOString()],
+      [{ kind: "status", status: "done" }, minutes(40).toISOString()],
     ],
   );
   assert.deepEqual(story.timeline[2].notes, ["Build went fast"]);
-  assert.equal(Math.round(story.workedMin), 30);
   assert.deepEqual(
     story.activity.map((entry) => [entry.text, entry.link]),
     [
@@ -252,12 +251,12 @@ test("a ticket's story: its stages with durations, and what belongs to it exactl
   const t02 = dashboard.tickets.find((ticket) => ticket.id === "T02")!;
   const current = ticketStory(t02, { deliverables: [], questions: [], activity: dashboard.activity.toReversed() }, minutes(50).getTime());
   assert.deepEqual(
-    current.timeline.map((step) => [step.label, Math.round(step.minutes!)]),
+    current.timeline.map((step) => [step.label, step.until]),
     [
-      [{ kind: "added" }, 40],
-      [{ kind: "status", status: "working" }, 10],
+      [{ kind: "added" }, minutes(40).toISOString()],
+      [{ kind: "status", status: "working" }, null],
     ],
-    "the step still going runs to now",
+    "the step still going has no end",
   );
   assert.deepEqual(
     current.activity.map((entry) => entry.text),
@@ -269,9 +268,9 @@ test("a ticket's story: its stages with durations, and what belongs to it exactl
 test("a ticket waiting for another is not stuck, even if marked blocked, until that one is done", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Release");
-  await w.run("ticket", "add", "Ticket 01: Build", "--estimate", "30");
-  assert.match((await w.run("ticket", "add", "Ship", "--estimate", "10", "--waits-for", "t01")).text, /waits for T01$/);
-  await w.run("ticket", "add", "Docs", "--estimate", "10");
+  await w.run("ticket", "add", "Ticket 01: Build");
+  assert.match((await w.run("ticket", "add", "Ship", "--waits-for", "t01")).text, /waits for T01$/);
+  await w.run("ticket", "add", "Docs");
   assert.equal((await w.run("ticket", "update", "T02", "--waits-for", "T02")).code, 1, "can't wait for itself");
   assert.equal((await w.run("ticket", "update", "T03", "--waits-for", "T09")).code, 1, "must name a ticket in the run");
   await w.run("ticket", "update", "T02", "--status", "blocked", "--note", "Waits on Ticket 01");
@@ -309,10 +308,10 @@ test("a worktree without a progress file reads as not configured", async (t) => 
 test("tickets added and updated by the agent show up with ids, statuses, and the headline", async (t) => {
   const w = await worktree(t);
   assert.deepEqual(await w.run("start", "Loan Options", "--subtitle", "Frozen links"), { code: 0, text: `Started run: Loan Options\n${WORK_AROUND_LINE}` });
-  assert.equal((await w.run("ticket", "add", "Ticket 01: Saved table", "--estimate", "120")).text, "Added T01: Ticket 01: Saved table (2h)");
-  await w.run("ticket", "add", "Ticket 02: Copy Link", "--estimate", "150");
-  await w.run("ticket", "add", "Ticket 03: Frozen links", "--estimate", "120");
-  await w.run("ticket", "add", "Ticket 04: Time zones", "--estimate", "75");
+  assert.equal((await w.run("ticket", "add", "Ticket 01: Saved table")).text, "Added T01: Ticket 01: Saved table");
+  await w.run("ticket", "add", "Ticket 02: Copy Link");
+  await w.run("ticket", "add", "Ticket 03: Frozen links");
+  await w.run("ticket", "add", "Ticket 04: Time zones");
   w.at(30);
   await w.run("ticket", "update", "t01", "--status", "done");
   await w.run("ticket", "update", "T02", "--status", "done");
@@ -324,12 +323,12 @@ test("tickets added and updated by the agent show up with ids, statuses, and the
   assert.equal(headlineText(dashboard), "2 of 4 tickets done");
   assert.equal(dashboard.updatedAt, minutes(30).toISOString());
   assert.deepEqual(
-    dashboard.tickets.map(({ id, status, estimateMin }) => [id, status, estimateMin]),
+    dashboard.tickets.map(({ id, status }) => [id, status]),
     [
-      ["T01", "done", 120],
-      ["T02", "done", 150],
-      ["T03", "working", 120],
-      ["T04", "not_started", 75],
+      ["T01", "done"],
+      ["T02", "done"],
+      ["T03", "working"],
+      ["T04", "not_started"],
     ],
   );
   assert.equal(dashboard.tickets[2].note, "Fixes after review");
@@ -337,7 +336,7 @@ test("tickets added and updated by the agent show up with ids, statuses, and the
 });
 
 function ticketsWith(...statuses: Ticket["status"][]) {
-  return statuses.map((status, index) => ({ id: `T0${index + 1}`, title: "", estimateMin: 10, status, statusSince: "", history: [], agentIds: [] }));
+  return statuses.map((status, index) => ({ id: `T0${index + 1}`, title: "", status, statusSince: "", history: [], agentIds: [] }));
 }
 
 function folded(...statuses: Ticket["status"][]) {
@@ -411,10 +410,10 @@ test("the status line shows the liveness until every ticket is done, and a check
 test("removed tickets leave the dashboard and their ids are never reused", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");
-  await w.run("ticket", "add", "One", "--estimate", "10");
-  await w.run("ticket", "add", "Two", "--estimate", "10");
+  await w.run("ticket", "add", "One");
+  await w.run("ticket", "add", "Two");
   assert.equal((await w.run("ticket", "remove", "T02")).text, "Removed T02: Two");
-  assert.match((await w.run("ticket", "add", "Three", "--estimate", "10")).text, /^Added T03/);
+  assert.match((await w.run("ticket", "add", "Three")).text, /^Added T03/);
   await w.run("ticket", "update", "T03", "--status", "skipped");
   const { dashboard } = await w.dashboard();
   assert.deepEqual(
@@ -427,16 +426,14 @@ test("removed tickets leave the dashboard and their ids are never reused", async
 test("bad input fails with a clear message and writes nothing", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");
-  await w.run("ticket", "add", "One", "--estimate", "10");
+  await w.run("ticket", "add", "One");
   const before = await readFile(join(w.store, "progress.jsonl"), "utf8");
   const cases: Array<[string[], RegExp]> = [
-    [["ticket", "add", "--estimate", "10"], /Missing ticket title/],
-    [["ticket", "add", "Two"], /Missing --estimate/],
-    [["ticket", "add", "Two", "--estimate", "ninety"], /whole number of minutes/],
+    [["ticket", "add"], /Missing ticket title/],
     [["ticket", "update", "T01", "--status", "finished"], /--status must be one of: not_started, working, blocked, done, skipped/],
     [["ticket", "update", "T09", "--status", "done"], /No ticket T09 in this run\. Tickets: T01/],
     [["ticket", "update", "T01"], /Nothing to change/],
-    [["ticket", "add", "Two", "--estimate", "10", "--colour", "red"], /Unknown option '--colour'/],
+    [["ticket", "add", "Two", "--colour", "red"], /Unknown option '--colour'/],
     [["tickets", "add"], /Unknown command: tickets add/],
   ];
   for (const [argv, message] of cases) {
@@ -475,7 +472,7 @@ test("a subagent in its own checkout records on its agent's dashboard", async (t
   const inMainCheckout = await checkout(main.directory, ".claude", "worktrees", "agent-2");
   const vendored = await checkout(w.directory, "vendor", "library");
   await w.run("start", "Run");
-  await w.run("ticket", "add", "Ticket 01: Button", "--estimate", "30");
+  await w.run("ticket", "add", "Ticket 01: Button");
 
   assert.equal(await runIn(inWorkspace, w.directory, "ticket", "update", "T01", "--stage", "Build"), 0, output.join("\n"));
   assert.equal(await runIn(inWorkspace, w.directory, "deliverable", "add", "After", "shots/after.png"), 0, output.join("\n"));
@@ -502,12 +499,12 @@ test("a subagent in its own checkout records on its agent's dashboard", async (t
 test("a ticket can start in a stage, and an empty ticker hides it", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");
-  const added = await w.run("ticket", "add", "Step 01: Reproduce it", "--estimate", "20", "--status", "working", "--stage", "Verify");
-  assert.equal(added.text, "Added T01: Step 01: Reproduce it (20m), stage Verify");
+  const added = await w.run("ticket", "add", "Step 01: Reproduce it", "--status", "working", "--stage", "Verify");
+  assert.equal(added.text, "Added T01: Step 01: Reproduce it, stage Verify");
   const [ticket] = (await w.dashboard()).dashboard.tickets;
   assert.deepEqual(
-    { stage: ticket.stage, stageSince: ticket.stageSince, history: ticket.history },
-    { stage: "Verify", stageSince: minutes(0).toISOString(), history: [{ at: minutes(0).toISOString(), status: "working", stage: "Verify" }] },
+    { stage: ticket.stage, history: ticket.history },
+    { stage: "Verify", history: [{ at: minutes(0).toISOString(), status: "working", stage: "Verify" }] },
   );
   await w.run("ticker", "set", "Reproducing");
   assert.equal((await w.run("ticker", "set", "")).text, "Ticker cleared");
@@ -559,7 +556,7 @@ test("a poll with the current version gets a short unchanged reply until the fil
   const first = await handleGetDashboard(input, context);
   assert.ok("dashboard" in first);
   assert.deepEqual(await handleGetDashboard({ ...input, since: first.version }, context), { unchanged: true, version: first.version });
-  await w.run("ticket", "add", "Ticket 01: Next", "--estimate", "10");
+  await w.run("ticket", "add", "Ticket 01: Next");
   const second = await handleGetDashboard({ ...input, since: first.version }, context);
   assert.ok("dashboard" in second, "a change to the file sends the new dashboard");
   assert.equal(second.dashboard.tickets.length, 1);
@@ -574,8 +571,8 @@ test("the pill check returns only counts, run state and the working tickets' age
   await w.run("start", "Run");
   await w.run("question", "ask", "Spacing", "Tighter?", "--option", "A=Yes | tighter", "--option", "B=No | as is", "--recommend", "A");
   assert.deepEqual(await handleGetAttention(input, context), { configured: true, questions: 1, stuck: 0, run: "ticketsLeft", agents: [] }, "no tickets yet");
-  await w.run("ticket", "add", "Ticket 01", "--estimate", "10");
-  await w.run("ticket", "add", "Ticket 02", "--estimate", "10");
+  await w.run("ticket", "add", "Ticket 01");
+  await w.run("ticket", "add", "Ticket 02");
   await w.run("ticket", "update", "T01", "--status", "done");
   assert.equal((await handleGetAttention(input, context)).run, "ticketsLeft", "a ticket still to do");
   await w.run("ticket", "update", "T02", "--status", "skipped");
@@ -589,45 +586,19 @@ test("the pill check returns only counts, run state and the working tickets' age
   assert.equal((await handleGetAttention(input, context)).run, "closed", "finished");
 });
 
-test("unchanged dashboards are reused until exact stale and overdue boundaries, including clock rollback", async (t) => {
+test("unchanged dashboards are reused until the exact stale boundary, including clock rollback", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");
-  await w.run("ticket", "add", "Work", "--estimate", "20", "--status", "working");
+  await w.run("ticket", "add", "Work", "--status", "working");
   const first = (await w.dashboard(0)).dashboard;
   assert.strictEqual((await w.dashboard(14)).dashboard, first, "ordinary polls reuse the reduction");
   const stale = (await w.dashboard(15)).dashboard;
   assert.notStrictEqual(stale, first);
   assert.equal(stale.stale, true);
   assert.equal(first.stale, false, "cached snapshots are never mutated");
-  assert.strictEqual((await w.dashboard(20)).dashboard, stale, "exactly at the estimate is not overdue");
-  const overdue = (await readProgress(w.dashboardAt, new Date(minutes(20).getTime() + 1))).dashboard;
-  assert.equal(overdue.stuck.length, 1);
-  assert.equal(overdue.stuck[0].kind, "overdue");
-  assert.strictEqual((await w.dashboard(60)).dashboard, overdue, "no further time changes remain");
-  const rewound = (await w.dashboard(1)).dashboard;
-  assert.equal(rewound.stale, false);
-  assert.deepEqual(rewound.stuck, []);
-});
-
-test("each working ticket's overdue moment ends the cached dashboard", async (t) => {
-  const w = await worktree(t);
-  await w.run("start", "Run");
-  await w.run("ticket", "add", "Short", "--estimate", "5", "--status", "working");
-  await w.run("ticket", "add", "Long", "--estimate", "10", "--status", "working");
-  const after = (minute: number) => readProgress(w.dashboardAt, new Date(minutes(minute).getTime() + 1));
-  const first = (await w.dashboard(0)).dashboard;
-  assert.strictEqual((await w.dashboard(5)).dashboard, first);
-  const one = (await after(5)).dashboard;
-  assert.deepEqual(
-    one.stuck.map((item) => item.ticketId),
-    ["T01"],
-  );
-  assert.strictEqual((await w.dashboard(10)).dashboard, one);
-  const both = (await after(10)).dashboard;
-  assert.deepEqual(
-    both.stuck.map((item) => item.ticketId),
-    ["T01", "T02"],
-  );
+  assert.strictEqual((await w.dashboard(600)).dashboard, stale, "no further time changes remain");
+  assert.deepEqual(stale.stuck, [], "a quiet ticket is stale, never stuck");
+  assert.equal((await w.dashboard(1)).dashboard.stale, false);
 });
 
 test("rewriting or deleting the file invalidates the reduced dashboard", async (t) => {
@@ -687,13 +658,13 @@ test("each event records the Paseo agent and workspace that wrote it, from PASEO
 test("an agent hears about tickets another session added, once, on its next command", async (t) => {
   const w = await worktree(t);
   await w.runAs("a", "start", "Run");
-  await w.runAs("a", "ticket", "add", "Ticket 01: Mine", "--estimate", "30");
+  await w.runAs("a", "ticket", "add", "Ticket 01: Mine");
   assert.doesNotMatch((await w.runAs("a", "ticket", "update", "T01", "--status", "working")).text, /Another session/, "its own tickets are not news");
 
-  await w.runAs("b", "ticket", "add", "Ticket 02: Theirs", "--estimate", "20");
-  await w.run("ticket", "add", "Ticket 03: From a terminal", "--estimate", "20");
-  await w.runAs("b", "ticket", "add", "Ticket 04: Already done", "--estimate", "20", "--status", "done");
-  await w.runAs("b", "ticket", "add", "Ticket 05: Removed again", "--estimate", "20");
+  await w.runAs("b", "ticket", "add", "Ticket 02: Theirs");
+  await w.run("ticket", "add", "Ticket 03: From a terminal");
+  await w.runAs("b", "ticket", "add", "Ticket 04: Already done", "--status", "done");
+  await w.runAs("b", "ticket", "add", "Ticket 05: Removed again");
   await w.runAs("b", "ticket", "remove", "T05");
 
   const shown = await w.runAs("a", "show");
@@ -708,7 +679,7 @@ test("an agent hears about tickets another session added, once, on its next comm
   );
   assert.equal((await w.runAs("a", "ticker", "set", "Still building")).text, "Ticker: Still building", "each alert shows once");
 
-  await w.runAs("b", "ticket", "add", "Ticket 06: One more", "--estimate", "20");
+  await w.runAs("b", "ticket", "add", "Ticket 06: One more");
   assert.match(
     (await w.runAs("a", "ticket", "update", "T01", "--stage", "Review")).text,
     /added a ticket since your last update:\n  T06  Ticket 06: One more\nIt is part of this run: work it in order after your current ticket\.$/,
@@ -718,13 +689,13 @@ test("an agent hears about tickets another session added, once, on its next comm
 test("an agent new to the run, a command outside Paseo, and a new run hear nothing", async (t) => {
   const w = await worktree(t);
   await w.runAs("a", "start", "Run", "--item-label", "Step");
-  await w.runAs("a", "ticket", "add", "First", "--estimate", "30");
+  await w.runAs("a", "ticket", "add", "First");
   assert.doesNotMatch((await w.runAs("b", "ticker", "set", "Joining")).text, /Another session/, "b reads show first");
   assert.doesNotMatch((await w.runAs("b", "show")).text, /Another session/);
-  await w.runAs("b", "ticket", "add", "Second", "--estimate", "30");
+  await w.runAs("b", "ticket", "add", "Second");
   assert.doesNotMatch((await w.run("ticker", "set", "From a terminal")).text, /Another session/);
   assert.doesNotMatch((await w.runAs("a", "start", "Next run", "--item-label", "Step")).text, /Another session/);
-  await w.runAs("b", "ticket", "add", "Third", "--estimate", "30");
+  await w.runAs("b", "ticket", "add", "Third");
   assert.match(
     (await w.runAs("a", "ticker", "set", "Back")).text,
     /Another session added a step since your last update:\n  T01  Third\nIt is part of this run: work it in order after your current step\.$/,
@@ -737,11 +708,11 @@ test("a ticket links to where it's written up: a file in the worktree or a link,
   await writeFile(join(w.directory, "specs", "01-login.md"), "# Login\n");
   await w.run("start", "Run");
   assert.equal(
-    (await w.run("ticket", "add", "Ticket 01: Login", "--estimate", "30", "--source", "specs/01-login.md")).text,
-    "Added T01: Ticket 01: Login (30m), source specs/01-login.md",
+    (await w.run("ticket", "add", "Ticket 01: Login", "--source", "specs/01-login.md")).text,
+    "Added T01: Ticket 01: Login, source specs/01-login.md",
   );
-  await w.run("ticket", "add", "Ticket 02: Reset", "--estimate", "20", "--source", "https://linear.app/acme/issue/ENG-12=ENG-12");
-  await w.run("ticket", "add", "Ticket 03: No write-up", "--estimate", "20");
+  await w.run("ticket", "add", "Ticket 02: Reset", "--source", "https://linear.app/acme/issue/ENG-12=ENG-12");
+  await w.run("ticket", "add", "Ticket 03: No write-up");
   let { dashboard } = await w.dashboard();
   assert.deepEqual(
     dashboard.tickets.map((ticket) => ticket.source),
@@ -807,8 +778,8 @@ test("a code block inside a list item drops the item's indentation", () => {
 test("each ticket and the ticker remember the agent that last wrote them", async (t) => {
   const w = await worktree(t);
   await w.runAs("a", "start", "Run");
-  await w.runAs("a", "ticket", "add", "One", "--estimate", "30");
-  await w.run("ticket", "add", "Two", "--estimate", "30");
+  await w.runAs("a", "ticket", "add", "One");
+  await w.run("ticket", "add", "Two");
   await w.runAs("b", "ticket", "update", "T01", "--status", "working");
   await w.run("ticket", "update", "T01", "--stage", "Review");
   await w.runAs("b", "ticker", "set", "Reviewing");
@@ -820,10 +791,10 @@ test("each ticket and the ticker remember the agent that last wrote them", async
   assert.equal(dashboard.ticker?.by, "b");
 });
 
-test("plain steps, with no write-ups, stages or Paseo agent, still get a dialog with a time bar and nothing missing", async (t) => {
+test("plain steps, with no write-ups, stages or Paseo agent, still get a dialog with nothing missing", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Clean up the garage", "--item-label", "Step");
-  await w.run("ticket", "add", "Sort the shelves", "--estimate", "30");
+  await w.run("ticket", "add", "Sort the shelves");
   await w.run("ticket", "update", "T01", "--status", "working");
   await w.run("ticker", "set", "Sorting tools");
   w.at(12);
@@ -833,48 +804,39 @@ test("plain steps, with no write-ups, stages or Paseo agent, still get a dialog 
   assert.equal(step.agentId, undefined, "no agent row");
   assert.equal(dashboard.ticker?.by, undefined, "the status line goes by the one working step");
   assert.deepEqual(
-    ticketStory(step, { deliverables: [], questions: [], activity: [] }, minutes(12).getTime()).timeline.map(({ label, minutes: elapsed }) => ({
-      label,
-      minutes: elapsed,
-    })),
-    [
-      { label: { kind: "added" }, minutes: 0 },
-      { label: { kind: "status", status: "working" }, minutes: 12 },
-    ],
-    "one working span for the time bar",
+    ticketStory(step, { deliverables: [], questions: [], activity: [] }, minutes(12).getTime()).timeline.map(({ label }) => label),
+    [{ kind: "added" }, { kind: "status", status: "working" }],
   );
 });
 
 async function screenshotRun(t: TestContext) {
   const w = await worktree(t);
   await w.run("start", "Loan Options");
-  await w.run("ticket", "add", "Ticket 01", "--estimate", "120");
-  await w.run("ticket", "add", "Ticket 02", "--estimate", "150");
-  await w.run("ticket", "add", "Ticket 03", "--estimate", "120");
-  await w.run("ticket", "add", "Ticket 04", "--estimate", "75");
+  await w.run("ticket", "add", "Ticket 01");
+  await w.run("ticket", "add", "Ticket 02");
+  await w.run("ticket", "add", "Ticket 03");
+  await w.run("ticket", "add", "Ticket 04");
   await w.run("ticket", "update", "T01", "--status", "done");
   await w.run("ticket", "update", "T02", "--status", "done");
   await w.run("ticket", "update", "T03", "--status", "working");
   return w;
 }
 
-test("progress matches the reference dashboard: 58%, 4h 30m of 7h 45m", async (t) => {
+test("progress is the share of tickets done, each counting the same", async (t) => {
   const w = await screenshotRun(t);
   const { progress } = (await w.dashboard()).dashboard;
-  assert.equal(progress.percent, 58);
-  assert.equal(formatWorkDone(progress.doneMin, progress.totalMin), "4h 30m of 7h 45m");
+  assert.equal(progress.percent, 50);
   assert.deepEqual(
-    progress.segments.map(({ id, estimateMin, status }) => `${id}:${estimateMin}:${status}`),
-    ["T01:120:done", "T02:150:done", "T03:120:working", "T04:75:not_started"],
+    progress.segments.map(({ id, status }) => `${id}:${status}`),
+    ["T01:done", "T02:done", "T03:working", "T04:not_started"],
   );
 });
 
-test("skipped tickets leave the progress bar and the totals", async (t) => {
+test("skipped tickets leave the progress bar and the percent", async (t) => {
   const w = await screenshotRun(t);
   await w.run("ticket", "update", "T04", "--status", "skipped");
   const { progress } = (await w.dashboard()).dashboard;
-  assert.equal(progress.totalMin, 390);
-  assert.equal(progress.percent, 69);
+  assert.equal(progress.percent, 67);
   assert.deepEqual(
     progress.segments.map((segment) => segment.id),
     ["T01", "T02", "T03"],
@@ -892,22 +854,34 @@ test("the dashboard turns stale exactly 15 minutes after the last event", async 
   assert.equal((await w.dashboard(26)).dashboard.stale, false, "a new event clears it");
 });
 
-test("once every ticket is done, the dashboard says how long the run really took", async (t) => {
+// What versions before 2.0.0 wrote and asked for.
+test("estimates and ETAs in older files and commands are ignored", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");
-  await w.run("ticket", "add", "One", "--estimate", "30");
-  await w.run("ticket", "add", "Two", "--estimate", "30");
-  await w.run("ticket", "add", "Extra", "--estimate", "30");
-  w.at(40);
-  await w.run("ticket", "update", "T01", "--status", "done");
-  assert.equal((await w.dashboard()).dashboard.progress.tookMin, undefined, "not while work remains");
-  w.at(70);
-  await w.run("ticket", "update", "T02", "--status", "done");
-  w.at(85);
-  await w.run("ticket", "update", "T03", "--status", "skipped");
-  const { progress } = (await w.dashboard(200)).dashboard;
-  assert.equal(progress.tookMin, 85, "from the start to the last ticket settling, not to now");
-  assert.match((await w.run("show")).text, /100% of estimated work done, took 1h 25m/);
+  const line = { v: 1, ts: minutes(0).toISOString() };
+  await appendFile(
+    join(w.store, "progress.jsonl"),
+    [
+      { ...line, type: "ticket.add", id: "T01", title: "Short", estimateMin: 5, status: "done" },
+      { ...line, type: "ticket.add", id: "T02", title: "Long", estimateMin: 500, status: "working" },
+      { ...line, type: "ticket.update", id: "T02", progress: 50, eta: minutes(30).toISOString() },
+    ]
+      .map((event) => `${JSON.stringify(event)}\n`)
+      .join(""),
+  );
+  const { dashboard } = await w.dashboard(600);
+  assert.deepEqual(dashboard.issues, []);
+  assert.equal(dashboard.progress.percent, 75, "both tickets count the same");
+  assert.deepEqual(dashboard.stuck, [], "past its estimate is not stuck");
+  assert.deepEqual(dashboard.tickets[1].progress, { percent: 50, at: minutes(0).toISOString() });
+
+  const added = await w.run("ticket", "add", "Next", "--estimate", "30");
+  assert.deepEqual(added, { code: 0, text: "Added T03: Next\nIgnored --estimate: Progress no longer tracks time, so leave it out." });
+  const updated = await w.run("ticket", "update", "T02", "--progress", "60", "--estimate", "90", "--eta", "16m");
+  assert.deepEqual(updated, { code: 0, text: "Updated T02: progress 60%\nIgnored --estimate and --eta: Progress no longer tracks time, so leave it out." });
+  assert.match((await w.run("ticket", "update", "T02", "--eta", "16m")).text, /^Nothing to change/);
+  assert.doesNotMatch(await readFile(join(w.store, "progress.jsonl"), "utf8").then((text) => text.split("\n").slice(4).join("\n")), /estimateMin|"eta"/);
+  assert.doesNotMatch((await w.run("ticket", "update", "--help")).text, /--estimate|--eta/);
 });
 
 test("a run whose tickets are all done or skipped never turns stale", async (t) => {
@@ -918,23 +892,15 @@ test("a run whose tickets are all done or skipped never turns stale", async (t) 
   assert.equal((await w.dashboard(60)).dashboard.stale, false);
 });
 
-test("display helpers format durations and hours the way the panel shows them", () => {
-  const morning = new Date(2026, 9, 5, 2, 8).toISOString();
-  assert.equal(formatTimeOfDay(morning, new Date(2026, 9, 5, 23, 0).getTime()), "2:08 AM", "same day: just the time");
-  assert.equal(formatTimeOfDay(morning, new Date(2026, 9, 6, 9, 0).getTime()), "Oct 5, 2:08 AM", "another day: the date too");
+test("show formats durations the way the panel does", () => {
   assert.equal(formatMinutes(0.5), "<1m");
   assert.equal(formatMinutes(12), "12m");
   assert.equal(formatMinutes(602), "10h 2m");
   assert.equal(formatMinutes(120), "2h");
-  assert.equal(formatMinutes(66), "1h 6m", "estimates read exactly as set");
-  assert.equal(formatWorkDone(10, 10), "10m of 10m");
-  assert.equal(formatWorkDone(0, 45), "0m of 45m");
-  assert.equal(formatWorkDone(30, 120), "30m of 2h");
-  assert.equal(formatWorkDone(90, 120), "1h 30m of 2h");
-  assert.equal(formatWorkDone(120, 120, 95), "1h 35m", "once done, the real time replaces the estimate");
+  assert.equal(formatMinutes(66), "1h 6m");
 });
 
-test("a working ticket shows its stage and when that stage started", async (t) => {
+test("a working ticket shows the stage it is in", async (t) => {
   const w = await screenshotRun(t);
   w.at(5);
   await w.run("ticket", "update", "T03", "--stage", "Build");
@@ -944,46 +910,9 @@ test("a working ticket shows its stage and when that stage started", async (t) =
   await w.run("ticket", "update", "T03", "--stage", "Fixes", "--note", "Same stage, no restart");
   const ticket = (await w.dashboard()).dashboard.tickets.find((candidate) => candidate.id === "T03");
   assert.equal(ticket?.stage, "Fixes");
-  assert.equal(ticket?.stageSince, minutes(40).toISOString());
-  assert.equal(ticket?.workingSince, minutes(0).toISOString());
   await w.run("ticket", "update", "T03", "--stage", "");
   const cleared = (await w.dashboard()).dashboard.tickets.find((candidate) => candidate.id === "T03");
   assert.equal(cleared?.stage, undefined);
-});
-
-test("a working ticket becomes stuck once it goes longer than its estimate without an update", async (t) => {
-  const w = await screenshotRun(t);
-  assert.deepEqual((await w.dashboard(120)).dashboard.stuck, [], "exactly at the estimate is not stuck");
-  const { dashboard } = await w.dashboard(617);
-  assert.deepEqual(dashboard.stuck, [
-    {
-      kind: "overdue",
-      key: "overdue:T03",
-      ticketId: "T03",
-      title: "Ticket 03",
-      since: minutes(0).toISOString(),
-      estimateMin: 120,
-    },
-  ]);
-  assert.equal(headlineText(dashboard), "2 of 4 tickets done, 1 stuck");
-  assert.deepEqual(dashboard.headline.at(-1), { text: "1 stuck", tone: "danger" });
-});
-
-test("a stage change, note or tagged activity restarts a working ticket's stuck clock", async (t) => {
-  const w = await screenshotRun(t);
-  w.at(100);
-  await w.run("ticket", "update", "T03", "--stage", "Build");
-  assert.deepEqual((await w.dashboard(200)).dashboard.stuck, [], "past the estimate since starting, but updated 100 min ago");
-  w.at(210);
-  await w.run("activity", "add", "Tests pass", "--ticket", "T03");
-  w.at(215);
-  await w.run("activity", "add", "Untagged work");
-  const { dashboard } = await w.dashboard(340);
-  assert.deepEqual(
-    dashboard.stuck.map((item) => item.since),
-    [minutes(210).toISOString()],
-    "timed from the last update that belongs to the ticket",
-  );
 });
 
 test("blocked tickets and flagged blockers are stuck until cleared", async (t) => {
@@ -1486,7 +1415,7 @@ test("bad lines are skipped and named while the rest of the dashboard renders", 
   const text = lines.join("\n") + JSON.stringify({ v: 1, ts: minutes(1).toISOString(), type: "ticket.update", id: "T09", status: "done" }) + "\n";
   await writeFile(file, `${text}{"v":1,"ts":"2026-09-27T20:00:00.000Z","type":"ticket.upd`);
   const { dashboard } = await w.dashboard();
-  assert.equal(dashboard.progress.percent, 58, "good lines still count");
+  assert.equal(dashboard.progress.percent, 50, "good lines still count");
   assert.deepEqual(
     dashboard.issues,
     [
@@ -1508,7 +1437,7 @@ test("a new run shows a fresh dashboard while the old history stays in the file"
   const { dashboard } = await w.dashboard();
   assert.equal(dashboard.run?.title, "Second run");
   assert.deepEqual([dashboard.tickets, dashboard.questions.open, dashboard.stuck], [[], [], []]);
-  assert.match((await w.run("ticket", "add", "Fresh", "--estimate", "5")).text, /^Added T01/, "ticket ids restart per run");
+  assert.match((await w.run("ticket", "add", "Fresh")).text, /^Added T01/, "ticket ids restart per run");
   const history = await readFile(join(w.store, "progress.jsonl"), "utf8");
   assert.match(history, /"title":"Loan Options"/);
 });
@@ -1518,11 +1447,9 @@ test("concurrent writers never share an id or produce a broken line", async (t) 
   await w.run("start", "Busy");
   const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
   const spawned = Array.from({ length: 6 }, (_, index) =>
-    promisify(execFile)(process.execPath, [cli, "ticket", "add", `Spawned ${index}`, "--estimate", "5"], { cwd: w.directory }),
+    promisify(execFile)(process.execPath, [cli, "ticket", "add", `Spawned ${index}`], { cwd: w.directory }),
   );
-  const inProcess = Array.from({ length: 14 }, (_, index) =>
-    runCli(["ticket", "add", `Local ${index}`, "--estimate", "5"], { workspace: null, cwd: w.directory, out: () => {} }),
-  );
+  const inProcess = Array.from({ length: 14 }, (_, index) => runCli(["ticket", "add", `Local ${index}`], { workspace: null, cwd: w.directory, out: () => {} }));
   await Promise.all([...spawned, ...inProcess]);
   const { dashboard } = await w.dashboard();
   const ids = dashboard.tickets.map((ticket) => ticket.id);
@@ -1559,11 +1486,10 @@ test("show prints the dashboard as text for the agent", async (t) => {
   assert.ok(text.startsWith(`Worktree: ${w.directory}\n`), "show names the worktree it read");
   for (const expected of [
     "Loan Options",
-    "2 of 4 tickets done, 1 question waiting for you, 1 stuck",
-    "58% of estimated work done, 4h 30m of 7h 45m",
+    "2 of 4 tickets done, 1 question waiting for you",
+    "50% done",
     "POSSIBLY STALE: no update for 10h 17m.",
-    "Ticket 03 (no update for longer than its 2h estimate)",
-    "T03  Working, Fixes stage  2h  Ticket 03",
+    "T03  Working, Fixes stage  Ticket 03",
     "Q1 (Row spacing): Even out the spacing? You recommended B",
     "      B) No",
     "D1  Screenshots: .scratch/shots/, Ticket 03",

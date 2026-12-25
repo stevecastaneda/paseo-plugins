@@ -102,8 +102,8 @@ test("catalogs cover statuses, modes and note kinds while preserving authored in
 
 test("client duration boundaries localize while shared CLI formatters remain English", () => {
   const h = clientHarness(directory);
-  const { formatClientMinutes, formatClientWorkDone, formatClientAgo } = h.load("client/i18n.ts");
-  const { formatMinutes, formatWorkDone } = h.load("shared/format.ts");
+  const { formatClientMinutes, formatClientAgo } = h.load("client/i18n.ts");
+  const { formatMinutes } = h.load("shared/format.ts");
   const cases: Array<[number, string, string, string]> = [
     [-1, "<1m", "1분 미만", "<1 分钟"],
     [0, "<1m", "1분 미만", "<1 分钟"],
@@ -120,19 +120,10 @@ test("client duration boundaries localize while shared CLI formatters remain Eng
     assert.equal(formatClientMinutes("zh-CN", minutes), zh);
     assert.equal(formatMinutes(minutes), en);
   }
-  assert.equal(formatClientWorkDone("ko", 0, 90), "0분 / 1시간 30분");
-  assert.equal(formatClientWorkDone("ko", 30, 90, 62), "1시간 2분");
   assert.equal(formatClientMinutes("es", 0.99), "<1 min");
-  assert.equal(formatClientWorkDone("es", 0, 90), "0 min de 1 h 30 min");
-  assert.equal(formatClientWorkDone("es", 30, 90, 62), "1 h 2 min");
-  assert.equal(formatClientWorkDone("zh-CN", 0, 90), "0 分钟 / 1 小时 30 分钟");
-  assert.equal(formatClientWorkDone("zh-CN", 30, 90, 62), "1 小时 2 分钟");
   assert.equal(formatClientMinutes("zh-TW", 0.99), "<1 分鐘");
   assert.equal(formatClientMinutes("zh-TW", 60), "1 小時");
   assert.equal(formatClientMinutes("zh-TW", 61), "1 小時 1 分鐘");
-  assert.equal(formatClientWorkDone("zh-TW", 0, 90), "0 分鐘 / 1 小時 30 分鐘");
-  assert.equal(formatClientWorkDone("zh-TW", 30, 90, 62), "1 小時 2 分鐘");
-  assert.equal(formatWorkDone(0, 90), "0m of 1h 30m");
   const now = Date.parse("2026-10-21T12:00:00Z");
   assert.equal(formatClientAgo("es", new Date(now - 60_000).toISOString(), now), "hace 1 min");
   assert.equal(formatClientAgo("ko", new Date(now - 59_999).toISOString(), now), "방금");
@@ -157,36 +148,19 @@ test("clock formatting uses explicit locales and local calendar-day boundaries",
   }
 });
 
-test("a job's reported percent and ETA read in the viewer's language, relative to now", () => {
-  const { formatClientPercent, formatClientEta } = clientHarness(directory).load("client/i18n.ts");
+test("a job's reported percent reads in the viewer's language", () => {
+  const { formatClientPercent } = clientHarness(directory).load("client/i18n.ts");
   assert.equal(formatClientPercent("en", 71.4), "71.4%");
   assert.equal(formatClientPercent("en", 73), "73%");
   assert.equal(formatClientPercent("zh-CN", 73), "73%");
   assert.equal(formatClientPercent("zh-TW", 73), "73%");
   assert.equal(formatClientPercent("ko", 73), "73%");
-  const now = new Date(2026, 9, 21, 15, 0).getTime();
-  const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
-  const around = (minutes: number, locale: string) => new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(new Date(at(minutes)));
-  assert.deepEqual(plain(formatClientEta("en", at(70), now)), { left: "1h 10m left", around: `done around ${around(70, "en")}`, past: false });
-  assert.deepEqual(plain(formatClientEta("zh-CN", at(16), now)), { left: "剩余 16 分钟", around: `预计 ${around(16, "zh-CN")} 完成`, past: false });
-  assert.deepEqual(plain(formatClientEta("zh-TW", at(16), now)), { left: "還剩 16 分鐘", around: `預計在 ${around(16, "zh-TW")} 左右完成`, past: false });
-  assert.deepEqual(plain(formatClientEta("ko", at(16), now)), { left: "16분 남음", around: `${around(16, "ko")}쯤 완료 예정`, past: false });
-  assert.deepEqual(plain(formatClientEta("es", at(1), now)), { left: "1 min para terminar", around: `Fin previsto: ${around(1, "es")} aprox.`, past: false });
-  assert.deepEqual(plain(formatClientEta("zh-TW", at(-3), now)), {
-    left: "已超過預計時間 3 分鐘",
-    around: `預計在 ${around(-3, "zh-TW")} 左右完成`,
-    past: true,
-  });
-  assert.deepEqual(plain(formatClientEta("ko", at(-3), now)), { left: "예정보다 3분 지남", around: `${around(-3, "ko")}쯤 완료 예정`, past: true });
-  assert.equal(formatClientEta("en", at(0.5), now).left, "due now");
-  assert.deepEqual(plain(formatClientEta("en", at(-3), now)), { left: "due 3m ago", around: `done around ${around(-3, "en")}`, past: true });
 });
 
 function ticket(status: Ticket["status"]): Ticket {
   return {
     id: "T01",
     title: "Authored title",
-    estimateMin: 10,
     status,
     agentIds: [],
     statusSince: "2026-10-21T00:00:00Z",
@@ -231,17 +205,14 @@ test("timeline descriptors preserve English labels and distinguish Added from la
   const h = clientHarness(directory);
   const { ticketTimeline } = h.load("shared/ticket-story.ts");
   const { timelineLabel, messagesFor } = h.load("client/i18n.ts");
-  const steps: TimelineStep[] = ticketTimeline(
-    {
-      history: [
-        { at: "2026-10-21T00:00:00Z", status: "not_started" },
-        { at: "2026-10-21T00:01:00Z", status: "working", stage: "Authored stage" },
-        { at: "2026-10-21T00:02:00Z", status: "not_started" },
-        { at: "2026-10-21T00:03:00Z", status: "done" },
-      ],
-    },
-    Date.parse("2026-10-21T00:04:00Z"),
-  );
+  const steps: TimelineStep[] = ticketTimeline({
+    history: [
+      { at: "2026-10-21T00:00:00Z", status: "not_started" },
+      { at: "2026-10-21T00:01:00Z", status: "working", stage: "Authored stage" },
+      { at: "2026-10-21T00:02:00Z", status: "not_started" },
+      { at: "2026-10-21T00:03:00Z", status: "done" },
+    ],
+  });
   assert.deepEqual(plain(steps.map((step) => timelineLabel(messagesFor("en"), step.label))), ["Added", "Authored stage stage", "Back to not started", "Done"]);
   assert.deepEqual(plain(steps.map((step) => timelineLabel(messagesFor("ko"), step.label))), ["추가됨", "Authored stage 단계", "시작 전으로 되돌림", "완료"]);
   assert.deepEqual(plain(steps.map((step) => timelineLabel(messagesFor("zh-CN"), step.label))), ["已添加", "Authored stage 阶段", "恢复为未开始", "已完成"]);
