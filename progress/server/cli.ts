@@ -9,12 +9,11 @@ import { DELIVERABLE_KINDS, PROGRESS_FIELDS, TICKET_STATUSES, type FileLink, typ
 import { QUESTION_MODE_RULES, type QuestionMode } from "../shared/question-modes.ts";
 import { appendProgress, InvalidEvent, readLatestRun, readProgress, type EventDraft } from "./progress-file.ts";
 import { outside, progressRoot } from "./paths.ts";
-import { installLauncher } from "./launcher.ts";
+import { defaultLauncherPath, installLauncher } from "./launcher.ts";
 import { saveRunCopy } from "./store.ts";
 import { readQuestionMode } from "./question-mode.ts";
 import { dashboardText } from "../shared/show.ts";
 import { imageMimeType } from "../shared/attachments.ts";
-import { homedir } from "node:os";
 import { parseWorkspaceId, type WorkspaceId } from "../shared/workspace.ts";
 
 export interface CliOptions {
@@ -563,8 +562,7 @@ function guessKind(target: string, isUrl: boolean, cwd: string): (typeof DELIVER
 
 const SHOW_SUMMARY = "Print the dashboard as text: what the user sees in the Progress panel.";
 const INSTALL_SUMMARY =
-  "Write the paseo-progress launcher (default ~/.local/bin/paseo-progress). It runs this command from whichever copy of the plugin Paseo is running.";
-const DEFAULT_LAUNCHER = "~/.local/bin/paseo-progress";
+  "Write the paseo-progress launcher at ~/.local/bin/paseo-progress. It runs this command from whichever copy of the plugin Paseo is running.";
 
 // The agent tools describe themselves with the summaries agents see in --help.
 export function commandSummary(name: string): string {
@@ -584,7 +582,7 @@ function help(): string {
     ...Object.values(commands).flatMap((command) => [`  ${command.usage}`, `      ${command.summary}`]),
     `  show`,
     `      ${SHOW_SUMMARY}`,
-    `  install-launcher [path]`,
+    `  install-launcher`,
     `      ${INSTALL_SUMMARY}`,
   ].join("\n");
 }
@@ -599,7 +597,7 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
   }
   if (first === "show" || first === "install-launcher") {
     if (argv.slice(1).includes("--help") || argv.slice(1).includes("-h")) {
-      out(first === "show" ? `Usage: ${USAGE_NAME} show\n\n${SHOW_SUMMARY}` : `Usage: ${USAGE_NAME} install-launcher [path]\n\n${INSTALL_SUMMARY}`);
+      out(first === "show" ? `Usage: ${USAGE_NAME} show\n\n${SHOW_SUMMARY}` : `Usage: ${USAGE_NAME} install-launcher\n\n${INSTALL_SUMMARY}`);
       return 0;
     }
     if (first === "show") {
@@ -609,7 +607,12 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
       out(`Worktree: ${at.root}\n${modeLine(await readQuestionMode())}\n\n${dashboardText(dashboard, now().getTime())}${added}`);
       return 0;
     }
-    const target = resolve(options.cwd, (argv[1] ?? DEFAULT_LAUNCHER).replace(/^~(?=$|\/)/, homedir()));
+    const target = defaultLauncherPath();
+    // An agent can run this, so a path it names could be a git hook or a program on the user's PATH.
+    if (argv.length > 1) {
+      out(`install-launcher takes no path. It always installs at ${target}.`);
+      return 1;
+    }
     out((await installLauncher(target)) ? `Installed the launcher at ${target}` : `The launcher at ${target} is already current`);
     return 0;
   }

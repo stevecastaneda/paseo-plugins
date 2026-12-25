@@ -42,11 +42,11 @@ You can skip the command: turn on Paseo tools and agents get the Progress tools 
 
 To install the `paseo-progress` command agents run, open **Progress** from Command Center and press **Install command** in the banner. It adds one file, `~/.local/bin/paseo-progress`, on the machine running the Paseo daemon, and the banner disappears once agents can run it. On Windows it also adds `paseo-progress.cmd` next to it, because PowerShell and cmd only run files with an extension like `.cmd`. The plugin writes nothing until you press it, and it never replaces a file something else put at that path.
 
-To install from a terminal instead, or to put the command somewhere else:
+To install from a terminal instead:
 
 ```sh
 dir="$(paseo plugin ls progress --json | node -pe 'JSON.parse(require("fs").readFileSync(0))[0].path')"
-node "$([ -f "$dir/dist/server/cli.js" ] && echo "$dir/dist/server/cli.js" || echo "$dir/server/cli.ts")" install-launcher [path]
+node "$([ -f "$dir/dist/server/cli.js" ] && echo "$dir/dist/server/cli.js" || echo "$dir/server/cli.ts")" install-launcher
 ```
 
 If `paseo` isn't on your `PATH`, use `/Applications/Paseo.app/Contents/Resources/bin/paseo`. The command doesn't name a plugin folder: each run asks Paseo (`paseo plugin ls`) which copy of the plugin it is running and runs that copy, so it keeps working after updates and `npm run dev` switches. The npm package carries the command as one JavaScript file in `dist/`, built with esbuild when publishing, because Node won't run TypeScript from `node_modules`. That file includes zod (MIT), so installing the plugin downloads no other packages.
@@ -200,6 +200,7 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 - [Improved] **Stuck means blocked.** A working ticket no longer turns stuck because it ran past an estimate. Only blocked tickets and blockers the agent flags do. The "possibly stale" warning still shows after 15 minutes with no update while no agent is running.
 - [Improved] **Agents don't write estimates.** The commands, tools and skill no longer ask for `--estimate` or `--eta`. An agent that still sends one isn't refused; the value is ignored. If you installed the skill as your own copy, copy it again. Copies made with **Install skill** update by themselves.
 - [Fixed] **Open on Windows refuses a path with a comma.** Windows Explorer can read a comma as the end of a file's path. A repo could use that to make **Open** on a picture run a different file. Preview and Copy still work for those files.
+- [Fixed] **The command installs in one place only.** `install-launcher` took any path, so a repo could steer an agent into using it to write a file inside `.git`. It now always installs at `~/.local/bin/paseo-progress`. To keep the command somewhere else, move the file yourself.
 
 ### 1.23.0
 

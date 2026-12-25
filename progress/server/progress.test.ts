@@ -1506,10 +1506,11 @@ async function runShow(w: Awaited<ReturnType<typeof worktree>>, minute: number) 
 
 test("the launcher runs the command from the plugin folder Paseo reports", async (t) => {
   const w = await worktree(t);
-  const target = join(w.directory, "bin", "paseo-progress");
-  assert.equal(await runCli(["install-launcher", target], { workspace: null, cwd: w.directory, out: () => {} }), 0);
+  const target = defaultLauncherPath();
+  t.after(() => rm(target, { force: true }));
+  assert.equal(await runCli(["install-launcher"], { workspace: null, cwd: w.directory, out: () => {} }), 0);
   const output: string[] = [];
-  await runCli(["install-launcher", target], { workspace: null, cwd: w.directory, out: (line) => output.push(line) });
+  await runCli(["install-launcher"], { workspace: null, cwd: w.directory, out: (line) => output.push(line) });
   assert.match(output[0], /already current/);
   const pluginDir = fileURLToPath(new URL("..", import.meta.url));
   const { stdout } = await promisify(execFile)(target, ["start", "Via launcher"], {
@@ -1521,6 +1522,16 @@ test("the launcher runs the command from the plugin folder Paseo reports", async
     promisify(execFile)(target, ["show"], { cwd: w.directory, env: { ...process.env, PASEO_PROGRESS_PLUGIN_DIR: join(w.directory, "nowhere") } }),
     /not installed in Paseo/,
   );
+});
+
+test("install-launcher takes no path, so an agent can't point it at a git hook", async (t) => {
+  const w = await worktree(t);
+  const hook = join(w.directory, ".git", "hooks", "pre-commit");
+  const output: string[] = [];
+  assert.equal(await runCli(["install-launcher", hook], { workspace: null, cwd: w.directory, out: (line) => output.push(line) }), 1);
+  assert.match(output[0], /takes no path/);
+  await assert.rejects(readFile(hook), { code: "ENOENT" });
+  await assert.rejects(readFile(defaultLauncherPath()), { code: "ENOENT" }, "nothing installed either");
 });
 
 // A Paseo command that reports the plugin at `pluginDirectory`.
