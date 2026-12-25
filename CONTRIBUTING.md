@@ -9,7 +9,7 @@ Paseo runs each plugin from one folder on your machine. `npm run dev` makes Pase
 **1. Point Paseo at your copy.** From the plugin's folder in your checkout or worktree:
 
 ```bash
-cd time-since   # or setup-monitor, workspace-links, history, progress, or playwright-pulse
+cd time-since   # or setup-monitor, workspace-links, history, progress, playwright-pulse, shell-yeah, or i-charted
 npm install     # first time in this copy, and after pulling dependency changes
 npm run dev
 ```

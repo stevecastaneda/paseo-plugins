@@ -1,0 +1,10 @@
+{
+  "id": "i-charted",
+  "name": "I Charted",
+  "description": "Agents draw charts right in the chat: lines, bars, shares and rankings, in dark and light themes.",
+  "icon": "icon.png",
+  "media": ["images/1-line-and-bars.png", "images/2-share-and-rank.png", "images/3-phone.png"],
+  "requirements": {
+    "paseo": ">=0.15.0"
+  }
+}

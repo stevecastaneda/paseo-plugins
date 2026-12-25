@@ -1,0 +1,60 @@
+{
+  "name": "@stevecastaneda/paseo-i-charted",
+  "version": "1.0.0",
+  "description": "Agents draw charts right in the chat: lines, bars, shares and rankings, in dark and light themes.",
+  "keywords": [
+    "chart",
+    "charts",
+    "data-visualization",
+    "graph",
+    "paseo",
+    "paseo-plugin"
+  ],
+  "homepage": "https://github.com/stevecastaneda/paseo-plugins/tree/main/i-charted#readme",
+  "license": "MIT",
+  "author": "Steve Castaneda",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stevecastaneda/paseo-plugins.git",
+    "directory": "i-charted"
+  },
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "index.client.tsx",
+    "index.server.ts",
+    "client/",
+    "server/",
+    "shared/",
+    "images/",
+    "icon.png",
+    "LICENSE-t3code",
+    "tsconfig.json",
+    "!**/*.test.ts"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"*/*.test.ts\"",
+    "dev": "node ../scripts/dev.mjs",
+    "check:install": "node ../scripts/check-install.mjs",
+    "security-review": "node ../scripts/security-review.mjs"
+  },
+  "devDependencies": {
+    "@getpaseo/client": "0.22.4",
+    "@getpaseo/plugin": "0.22.4",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/node": "^20.9.0",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  },
+  "engines": {
+    "node": "^22.18.0 || >=23.6.0"
+  }
+}

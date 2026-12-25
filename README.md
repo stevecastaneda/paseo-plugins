@@ -11,6 +11,7 @@ Plugins for [Paseo](https://paseo.sh). Each plugin lives in its own directory an
 | <img src="https://raw.githubusercontent.com/stevecastaneda/paseo-plugins/main/progress/icon.png" alt="" width="24" height="24" align="center"> [progress](progress/README.md)                         | A live progress dashboard per Paseo workspace, drawn from a file agents write with the Progress tools or the `paseo-progress` command. Paseo 0.16 and later. |
 | <img src="https://raw.githubusercontent.com/stevecastaneda/paseo-plugins/main/playwright-pulse/icon.png" alt="" width="24" height="24" align="center"> [playwright-pulse](playwright-pulse/README.md) | A live dashboard for a worktree's Playwright test run, with each failure's screenshot, video and trace.                                                      |
 | <img src="https://raw.githubusercontent.com/stevecastaneda/paseo-plugins/main/shell-yeah/icon.png" alt="" width="24" height="24" align="center"> [shell-yeah](shell-yeah/README.md)                   | `/sh` runs a command as you, with live output in the chat that the agent sees only if you send it. Commands the agent hands you get a Run button.            |
+| <img src="https://raw.githubusercontent.com/stevecastaneda/paseo-plugins/main/i-charted/icon.png" alt="" width="24" height="24" align="center"> [i-charted](i-charted/README.md)                      | Agents draw line, bar, share and rank charts in their replies.                                                                                               |
 
 ## Install
 
@@ -100,6 +101,18 @@ See [Shell Yeah](shell-yeah/README.md) for details.
 
 ```bash
 paseo plugin add npm:@stevecastaneda/paseo-shell-yeah
+```
+
+## i-charted
+
+Agents draw charts in their replies. Ask about numbers, and a line, bar, share or rank chart appears in the chat with the answer. Hover or tap to see the values. The plugin adds a short note to your agents' instructions that says when a chart helps and how to write one.
+
+See [I Charted](i-charted/README.md) for details.
+
+<img src="i-charted/images/1-line-and-bars.png" alt="A reply with a line chart of signups per week and a bar chart of revenue by plan" width="600">
+
+```bash
+paseo plugin add npm:@stevecastaneda/paseo-i-charted
 ```
 
 ## Contributing
