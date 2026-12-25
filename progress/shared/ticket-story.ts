@@ -16,8 +16,6 @@ export interface TimelineStep {
   label: TimelineLabel;
   status: TicketStatus;
   notes: string[];
-  // Length of the step; null for a finished ticket's last step, which has no end.
-  minutes: number | null;
 }
 
 // Where a related item came from: tagged with `--ticket`, or logged while the
@@ -26,13 +24,10 @@ export type Link = "tagged" | "by-time";
 
 export interface TicketStory {
   timeline: TimelineStep[];
-  workedMin: number;
   deliverables: Deliverable[];
   questions: Array<Question & { link: Link }>;
   activity: Array<Activity & { link: Link }>;
 }
-
-const OPEN_ENDED: TicketStatus[] = ["working", "blocked", "not_started"];
 
 function labelFor(status: TicketStatus, stage: string | undefined, first: boolean): TimelineLabel {
   if (first && status === "not_started") return { kind: "added" };
@@ -40,7 +35,7 @@ function labelFor(status: TicketStatus, stage: string | undefined, first: boolea
   return status === "not_started" ? { kind: "reset" } : { kind: "status", status };
 }
 
-export function ticketTimeline(ticket: Ticket, nowMs: number): TimelineStep[] {
+export function ticketTimeline(ticket: Ticket): TimelineStep[] {
   const steps: TimelineStep[] = [];
   let status: TicketStatus = "not_started";
   let stage: string | undefined;
@@ -51,15 +46,12 @@ export function ticketTimeline(ticket: Ticket, nowMs: number): TimelineStep[] {
     if (change.stage !== undefined) stage = change.stage || undefined;
     // A new step when the status changes, or the stage changes while working.
     if (index === 0 || statusChanged || (stageChanged && status === "working")) {
-      steps.push({ at: change.at, until: null, label: labelFor(status, stage, index === 0), status, notes: [], minutes: null });
+      steps.push({ at: change.at, until: null, label: labelFor(status, stage, index === 0), status, notes: [] });
     }
     if (change.note) steps[steps.length - 1].notes.push(change.note);
   });
   steps.forEach((step, index) => {
-    const next = steps[index + 1];
-    step.until = next?.at ?? null;
-    const end = next ? Date.parse(next.at) : OPEN_ENDED.includes(step.status) ? nowMs : null;
-    step.minutes = end === null ? null : Math.max(0, (end - Date.parse(step.at)) / 60_000);
+    step.until = steps[index + 1]?.at ?? null;
   });
   return steps;
 }
@@ -72,14 +64,13 @@ function workingWindows(steps: TimelineStep[], nowMs: number): Array<[number, nu
 }
 
 export function ticketStory(ticket: Ticket, related: { deliverables: Deliverable[]; questions: Question[]; activity: Activity[] }, nowMs: number): TicketStory {
-  const timeline = ticketTimeline(ticket, nowMs);
+  const timeline = ticketTimeline(ticket);
   const windows = workingWindows(timeline, nowMs);
   const during = (iso: string) => windows.some(([from, to]) => Date.parse(iso) >= from && Date.parse(iso) < to);
   const link = <T extends { ticketId?: string }>(item: T, at: string): Link | null =>
     item.ticketId ? (item.ticketId === ticket.id ? "tagged" : null) : during(at) ? "by-time" : null;
   return {
     timeline,
-    workedMin: timeline.filter((step) => step.status === "working").reduce((sum, step) => sum + (step.minutes ?? 0), 0),
     deliverables: related.deliverables.filter((deliverable) => deliverable.ticketId === ticket.id),
     questions: related.questions.flatMap((question) => {
       const found = link(question, question.askedAt);

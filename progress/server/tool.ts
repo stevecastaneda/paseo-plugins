@@ -35,7 +35,7 @@ function commandArgs(command: string, positionals: string[], flags: Flags = {}):
 }
 
 // The command's --help summary, with its flags renamed to this tool's fields.
-const FIELD_FOR_FLAG: Record<string, string> = { estimate: "estimateMinutes", option: "options", file: "files" };
+const FIELD_FOR_FLAG: Record<string, string> = { option: "options", file: "files" };
 function toolSummary(command: string): string {
   return commandSummary(command).replace(
     /--([a-z]+(?:-[a-z]+)*)/g,
@@ -68,7 +68,6 @@ function withNote(tool: Tool, note: string): Tool {
 }
 
 const ticketId = (what: string) => z.string().describe(`${what}, like T03`);
-const estimate = z.number().int().describe("Whole minutes, like 90");
 const ticketSource = z.string().describe("Spec file path or http(s) link where the ticket is written up");
 
 // Keyed by name, so the compiler holds this to the shared list.
@@ -89,14 +88,12 @@ const tools: Record<ProgressToolName, Tool> = {
     "ticket add",
     z.object({
       title: z.string().describe('Like "Ticket 01: Export button"'),
-      estimateMinutes: estimate,
       status: ticketStatusSchema.optional(),
       stage: z.string().optional().describe("The step in progress when it starts as working, like Build"),
       waitsFor: ticketId("A ticket this one can't start before").optional(),
       source: ticketSource.optional(),
     }),
-    ({ title, estimateMinutes, status, stage, waitsFor, source }) =>
-      commandArgs("ticket add", [title], { estimate: estimateMinutes, status, stage, "waits-for": waitsFor, source }),
+    ({ title, status, stage, waitsFor, source }) => commandArgs("ticket add", [title], { status, stage, "waits-for": waitsFor, source }),
   ),
   progress_ticket_update: commandTool(
     "Update ticket",
@@ -106,7 +103,6 @@ const tools: Record<ProgressToolName, Tool> = {
       status: ticketStatusSchema.optional(),
       stage: z.string().optional().describe('The step in progress, like Build or Fixes; "" clears it'),
       title: z.string().optional(),
-      estimateMinutes: estimate.optional(),
       note: z.string().optional(),
       waitsFor: z.string().optional().describe('A ticket this one can\'t start before, like T02; "" clears it'),
       source: z.string().optional().describe('Spec file path or http(s) link where the ticket is written up; "" clears it'),
@@ -116,12 +112,6 @@ const tools: Record<ProgressToolName, Tool> = {
         .describe(
           'Percent done, 0 to 100, like 73, or a count like "26000/36400"; "" clears it. Only for a job that measures its own progress, like a training run; never estimate one for coding work.',
         ),
-      eta: z
-        .string()
-        .optional()
-        .describe(
-          'When it should be done: time left like "25m" or "1h 20m", a clock time like "16:10", or an ISO time; "" clears it. Only for a job that measures its own progress, like a training run; never estimate one for coding work.',
-        ),
       detail: z
         .string()
         .optional()
@@ -129,8 +119,8 @@ const tools: Record<ProgressToolName, Tool> = {
           'One line about where it is, like "Step 26000/36400"; "" clears it. Only for a job that measures its own progress, like a training run; never estimate one for coding work.',
         ),
     }),
-    ({ id, status, stage, title, estimateMinutes, note, waitsFor, source, progress, eta, detail }) =>
-      commandArgs("ticket update", [id], { status, stage, title, estimate: estimateMinutes, note, "waits-for": waitsFor, source, progress, eta, detail }),
+    ({ id, status, stage, title, note, waitsFor, source, progress, detail }) =>
+      commandArgs("ticket update", [id], { status, stage, title, note, "waits-for": waitsFor, source, progress, detail }),
   ),
   progress_question_ask: withNote(
     commandTool(
@@ -206,12 +196,12 @@ const tools: Record<ProgressToolName, Tool> = {
     title: "Progress",
     description: [
       "Record progress for this worktree on the Progress panel in Paseo. Works like the paseo-progress command:",
-      'pass its arguments as a list, like ["ticket", "add", "Fix login", "--estimate", "30"].',
+      'pass its arguments as a list, like ["ticket", "add", "Fix login", "--status", "working"].',
       'Pass ["--help"] to list the commands, or add "--help" after any command for its options.',
     ].join(" "),
     input: z.object({ args: z.array(z.string()).min(1).describe("Arguments for paseo-progress, one per item") }),
-    // install-launcher writes a program wherever it's told, such as a git hook,
-    // so only the user installs it. Every other command writes only in
+    // install-launcher puts a program on the user's PATH, so only the user
+    // installs it. Every other command writes only in
     // Progress's own folder and the run-history folder the user chose.
     execute: async ({ args }, context) =>
       args[0] === "install-launcher"

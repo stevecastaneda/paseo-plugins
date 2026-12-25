@@ -38,10 +38,10 @@ const claudeDone = (name: string, output: unknown) => ({ name, status: "complete
 test("a Progress call from Claude Code draws the first line of what the tool returned", () => {
   const { transformer, transform, drawn } = contributed();
   assert.deepEqual(plain(transformer.query), { itemType: "tool_call" });
-  const added = transform(claudeDone("mcp__paseo__progress_ticket_add", { output: "Added T01: Write the spec for the full tool set (30m)" }));
+  const added = transform(claudeDone("mcp__paseo__progress_ticket_add", { output: "Added T01: Write the spec for the full tool set" }));
   assert.deepEqual(
     drawn(added),
-    { line: "Added T01: Write the spec for the full tool set (30m)", more: "Added T01: Write the spec for the full tool set (30m)" },
+    { line: "Added T01: Write the spec for the full tool set", more: "Added T01: Write the spec for the full tool set" },
     "a line that truncates on a phone still opens to its full text",
   );
   const started = transform(

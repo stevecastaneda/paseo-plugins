@@ -33,7 +33,7 @@ import {
 } from "../shared/dashboard";
 import type { TicketStatus } from "../shared/events";
 import { minutesSince } from "../shared/format";
-import { clientHeadline, formatClientMinutes, formatClientWorkDone } from "./i18n";
+import { clientHeadline, formatClientMinutes } from "./i18n";
 import { useDashboard } from "./dashboard-query";
 import { TicketDialogs } from "./ticket-dialog";
 import { useRunningAgentIds } from "./agents-running";
@@ -154,7 +154,7 @@ function EmptyState({ colors, hostId, file, openSettings }: { colors: Colors; ho
           </Text>
           <View style={{ backgroundColor: colors.surface1, borderRadius: 6, padding: 10 }}>
             <Text selectable style={{ color: colors.foreground, fontFamily: mono(), fontSize: 12, lineHeight: 18 }}>
-              {`paseo-progress start "Build the export feature"\npaseo-progress ticket add "Ticket 01: Export button" --estimate 60`}
+              {`paseo-progress start "Build the export feature"\npaseo-progress ticket add "Ticket 01: Export button"`}
             </Text>
           </View>
         </>
@@ -323,8 +323,8 @@ function DashboardView({
       <Presence show={Boolean(dashboard.issues.length)} order={1}>
         {dashboard.issues.length ? <IssuesNotice colors={colors} issues={dashboard.issues} file={file} /> : null}
       </Presence>
-      <Presence show={Boolean(dashboard.progress.totalMin > 0)} order={2}>
-        {dashboard.progress.totalMin > 0 ? (
+      <Presence show={dashboard.progress.segments.length > 0} order={2}>
+        {dashboard.progress.segments.length ? (
           <ProgressBar colors={colors} progress={dashboard.progress} tickets={dashboard.tickets} runningAgents={runningAgents} liveness={ticketsLiveness} />
         ) : null}
       </Presence>
@@ -369,7 +369,6 @@ function DashboardView({
                   dashboard={dashboard}
                   liveness={ticketsLiveness}
                   runningAgents={runningAgents}
-                  now={now}
                   workspaceId={workspaceId}
                   onOpen={setOpenTicket}
                 />
@@ -541,19 +540,13 @@ function ProgressBar({
   runningAgents: ReadonlySet<string>;
   liveness: Liveness;
 }) {
-  const { messages: m, locale } = useProgressLanguage();
+  const { messages: m } = useProgressLanguage();
   const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
-  const narrow = useNarrow();
   return (
     <View style={{ paddingHorizontal: 12, paddingTop: 12, paddingBottom: 12, gap: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-        <Text style={{ flex: 1, color: colors.foregroundMuted, fontSize: 13, lineHeight: 18 }}>
-          <Text style={{ color: colors.foreground, fontWeight: "600" }}>{progress.percent}%</Text> {narrow ? m.workDoneShort : m.workDoneLong}
-        </Text>
-        <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>
-          {formatClientWorkDone(locale, progress.doneMin, progress.totalMin, progress.tookMin)}
-        </Text>
-      </View>
+      <Text style={{ color: colors.foregroundMuted, fontSize: 13, lineHeight: 18 }}>
+        <Text style={{ color: colors.foreground, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{progress.percent}%</Text> {m.workDone}
+      </Text>
       <View
         accessibilityRole="progressbar"
         accessibilityValue={{ min: 0, max: 100, now: progress.percent }}
@@ -582,17 +575,17 @@ function Segment({ colors, segment, liveness }: { colors: Colors; segment: Progr
         : segment.status === "blocked" && !segment.waiting
           ? colors.statusDanger
           : colors.surface2;
-  const rest = (flex: number) => (
-    <View style={{ flex, backgroundColor: color, opacity: working ? 0.45 : 1, overflow: "hidden" }}>
+  const rest = (
+    <View style={{ flex: 1, backgroundColor: color, opacity: working ? 0.45 : 1, overflow: "hidden" }}>
       {segmentMoves(segment, liveness) ? <Shimmer /> : null}
     </View>
   );
-  if (segment.reported === undefined) return rest(segment.estimateMin);
+  if (segment.reported === undefined) return rest;
   // The share its job reports done fills solid from the start.
   return (
-    <View style={{ flex: segment.estimateMin, flexDirection: "row" }}>
+    <View style={{ flex: 1, flexDirection: "row" }}>
       <View style={{ width: `${segment.reported * 100}%`, backgroundColor: colors.accent }} />
-      {rest(1)}
+      {rest}
     </View>
   );
 }
@@ -612,10 +605,10 @@ function Shimmer() {
   return <Animated.View style={{ flex: 1, backgroundColor: "#ffffff", opacity: value.interpolate({ inputRange: [0, 1], outputRange: [0, 0.35] }) }} />;
 }
 
-const STUCK_ICON: Record<StuckItem["kind"], string> = { blocked: "Ban", overdue: "Hourglass", manual: "Flag" };
+const STUCK_ICON: Record<StuckItem["kind"], string> = { blocked: "Ban", manual: "Flag" };
 
 function StuckSection({ colors, items, now }: { colors: Colors; items: StuckItem[]; now: number }) {
-  const { messages: m, locale } = useProgressLanguage();
+  const { messages: m } = useProgressLanguage();
   const narrow = useNarrow();
   return (
     <View style={{ margin: 12, marginBottom: 0, borderWidth: 1, borderColor: colors.statusDanger, borderRadius: 6, overflow: "hidden" }}>
@@ -638,7 +631,6 @@ function StuckSection({ colors, items, now }: { colors: Colors; items: StuckItem
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 18 }}>{item.title}</Text>
             <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
-              {item.kind === "overdue" ? m.overdueUpdate(unbroken(formatClientMinutes(locale, item.estimateMin))) : null}
               {item.kind === "blocked" ? m.blockedSince(item.note, narrow) : null}
               {item.kind === "manual" ? `${item.ticketId ? `${item.reason}${m.sentenceBreak}` : ""}${m.flagged}` : null}
               <When colors={colors} iso={item.since} now={now} />
@@ -661,7 +653,6 @@ function TicketList({
   dashboard,
   liveness,
   runningAgents,
-  now,
   workspaceId,
   onOpen,
 }: {
@@ -669,7 +660,6 @@ function TicketList({
   dashboard: Dashboard;
   liveness: Liveness;
   runningAgents: ReadonlySet<string>;
-  now: number;
   workspaceId: string;
   onOpen(id: string): void;
 }) {
@@ -685,7 +675,6 @@ function TicketList({
       colors={colors}
       ticket={ticket}
       liveness={ticketLiveness(liveness, anyAgentRunning(ticket.agentIds, runningAgents))}
-      now={now}
       onOpen={() => onOpen(ticket.id)}
       deliverables={dashboard.deliverables.filter((deliverable) => deliverable.ticketId === ticket.id).length}
     />
@@ -700,16 +689,14 @@ function TicketList({
   );
 }
 
-// Sits on the ticket rows' columns: status icon, label, estimate, then the
-// chevron, which points the way the list will move, like "Show 10 older".
+// Sits on the ticket rows' columns: status icon, label, then the chevron, which
+// points the way the list will move, like "Show 10 older".
 function FinishedRow({ colors, tickets, shown, onPress }: { colors: Colors; tickets: Ticket[]; shown: boolean; onPress(): void }) {
-  const { messages: m, locale } = useProgressLanguage();
+  const { messages: m } = useProgressLanguage();
   const done = tickets.filter((ticket) => ticket.status === "done").length;
   const skipped = tickets.length - done;
   const label = [done ? m.doneCount(done) : "", skipped ? m.skippedCount(skipped) : ""].filter(Boolean).join(m.listSeparator);
-  const estimateMin = tickets.reduce((sum, ticket) => sum + (ticket.status === "done" ? ticket.estimateMin : 0), 0);
   const chevron = shown ? "ChevronUp" : "ChevronDown";
-  const narrow = useNarrow();
   return (
     <PressableRow
       colors={colors}
@@ -733,25 +720,6 @@ function FinishedRow({ colors, tickets, shown, onPress }: { colors: Colors; tick
       <Text style={{ flex: 1, minWidth: 0, color: colors.foregroundMuted, fontSize: 12, lineHeight: 18, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
         {label}
       </Text>
-      {/* Narrow ticket rows drop their chevron, so this total would sit off their estimate column. */}
-      {narrow ? null : (
-        <>
-          <View style={{ width: 12 }} />
-          <Text
-            style={{
-              minWidth: 44,
-              flexShrink: 0,
-              textAlign: "right",
-              color: colors.foregroundMuted,
-              fontSize: 12,
-              lineHeight: 18,
-              fontVariant: ["tabular-nums"],
-            }}
-          >
-            {estimateMin ? formatClientMinutes(locale, estimateMin) : ""}
-          </Text>
-        </>
-      )}
       <View style={{ paddingTop: 2 }}>
         <IconSwap swapKey={chevron} size={14}>
           <Icon name={chevron} size={14} color={colors.foregroundMuted} />
@@ -766,18 +734,16 @@ function TicketRow({
   colors,
   ticket,
   liveness,
-  now,
   onOpen,
   deliverables,
 }: {
   colors: Colors;
   ticket: Ticket;
   liveness: Liveness;
-  now: number;
   onOpen(): void;
   deliverables: number;
 }) {
-  const { messages: m, locale } = useProgressLanguage();
+  const { messages: m } = useProgressLanguage();
   const muted = ticket.status === "skipped";
   const working = ticket.status === "working";
   // Narrow: tighter gaps and no chevron (the whole row still presses), so the title keeps its width.
@@ -824,33 +790,19 @@ function TicketRow({
         >
           {ticket.title}
         </Text>
-        {ticket.progress ? <ReportedProgressLine colors={colors} progress={ticket.progress} now={now} /> : null}
-        {ticket.status === "working" && ticket.stage && ticket.stageSince ? (
-          <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
-            {m.stageStarted(ticket.stage)}
-            <When colors={colors} iso={ticket.stageSince} now={now} />
-          </Text>
-        ) : null}
-        {ticket.status === "working" && ticket.workingSince ? (
-          <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
-            {narrow ? m.startedWorking : m.workingSince}
-            <When colors={colors} iso={ticket.workingSince} now={now} />
-          </Text>
+        {ticket.progress ? <ReportedProgressLine colors={colors} progress={ticket.progress} /> : null}
+        {ticket.status === "working" && ticket.stage ? (
+          <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{m.stageLabel(ticket.stage)}</Text>
         ) : null}
         {ticket.waitingFor ? (
           <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{m.waitsFor(shortTitle(ticket.waitingFor.title))}</Text>
         ) : null}
         {ticket.note ? <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{ticket.note}</Text> : null}
       </View>
-      {/* Fixed slots so the Package icon and estimates line up down the list, whether or not a row has deliverables; they're listed in its dialog. The estimate slot fits "45m" up to "9h 45m"; longer ones grow rather than clip. */}
+      {/* A fixed slot, so titles wrap at the same width whether or not a row has deliverables; they're listed in its dialog. */}
       <View accessibilityLabel={deliverables ? m.hasDeliverables(deliverables) : undefined} style={{ width: 12, height: 18, justifyContent: "center" }}>
         {deliverables ? <Icon name="Package" size={12} color={colors.foregroundMuted} /> : null}
       </View>
-      <Text
-        style={{ minWidth: 44, flexShrink: 0, textAlign: "right", color: colors.foregroundMuted, fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"] }}
-      >
-        {formatClientMinutes(locale, ticket.estimateMin)}
-      </Text>
       {narrow ? null : (
         <View style={{ paddingTop: 2 }}>
           <Icon name="ChevronRight" size={14} color={colors.foregroundMuted} />

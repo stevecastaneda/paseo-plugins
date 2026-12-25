@@ -1,6 +1,6 @@
 import type { Dashboard } from "./dashboard.ts";
 import { headlineText, shortTitle } from "./dashboard.ts";
-import { formatAgo, formatClock, formatEta, formatMinutes, formatWorkDone, minutesSince } from "./format.ts";
+import { formatAgo, formatClock, formatMinutes, minutesSince } from "./format.ts";
 import type { QuestionState } from "./question-modes.ts";
 
 const STATUS: Record<string, string> = { not_started: "Not started", working: "Working", blocked: "Blocked", done: "Done", skipped: "Skipped" };
@@ -25,23 +25,14 @@ export function dashboardText(dashboard: Dashboard, nowMs: number): string {
   if (dashboard.ticker) lines.push(`Now: ${dashboard.ticker.text}`);
   if (dashboard.updatedAt) lines.push(`Last updated ${when(dashboard.updatedAt)}`);
   if (dashboard.stale && dashboard.updatedAt) lines.push(`POSSIBLY STALE: no update for ${formatMinutes(minutesSince(dashboard.updatedAt, nowMs))}.`);
-  if (dashboard.progress.totalMin) {
-    lines.push(
-      `${dashboard.progress.percent}% of estimated work done, ${dashboard.progress.tookMin !== undefined ? "took " : ""}${formatWorkDone(dashboard.progress.doneMin, dashboard.progress.totalMin, dashboard.progress.tookMin)}`,
-    );
-  }
+  if (dashboard.progress.segments.length) lines.push(`${dashboard.progress.percent}% done`);
   if (dashboard.issues.length) {
     lines.push("", `Skipped lines: ${dashboard.issues.map((issue) => `line ${issue.line} (${issue.reason})`).join(", ")}`);
   }
   if (dashboard.stuck.length) {
     lines.push("", "Stuck");
     for (const item of dashboard.stuck) {
-      const detail =
-        item.kind === "overdue"
-          ? `no update for longer than its ${formatMinutes(item.estimateMin)} estimate`
-          : item.kind === "blocked"
-            ? `blocked${item.note ? `: ${item.note}` : ""}`
-            : `${item.id}: ${item.reason}`;
+      const detail = item.kind === "blocked" ? `blocked${item.note ? `: ${item.note}` : ""}` : `${item.id}: ${item.reason}`;
       lines.push(`  ${item.title} (${detail}), since ${when(item.since)}`);
     }
   }
@@ -49,10 +40,10 @@ export function dashboardText(dashboard: Dashboard, nowMs: number): string {
   for (const ticket of dashboard.tickets) {
     const stage = ticket.status === "working" && ticket.stage ? `, ${ticket.stage} stage` : "";
     const status = ticket.waitingFor ? `Waiting for ${ticket.waitingFor.id}` : STATUS[ticket.status];
-    lines.push(`  ${ticket.id}  ${status}${stage}  ${formatMinutes(ticket.estimateMin)}  ${ticket.title}`);
+    lines.push(`  ${ticket.id}  ${status}${stage}  ${ticket.title}`);
     if (ticket.progress) {
-      const { percent, eta, detail, at } = ticket.progress;
-      const parts = [percent !== undefined ? `${percent}% done` : "", eta ? `ETA ${formatEta(eta, nowMs)}` : "", detail ?? ""].filter(Boolean);
+      const { percent, detail, at } = ticket.progress;
+      const parts = [percent !== undefined ? `${percent}% done` : "", detail ?? ""].filter(Boolean);
       lines.push(`      Progress: ${parts.join(", ")}, reported ${formatAgo(at, nowMs)}`);
     }
     if (ticket.source) lines.push(`      Source: ${ticket.source.path ?? ticket.source.url}${ticket.source.label ? ` (${ticket.source.label})` : ""}`);

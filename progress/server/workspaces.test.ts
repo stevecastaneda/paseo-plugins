@@ -95,7 +95,7 @@ function plainFileVersion(text: string, shownFile: string): string {
 test("a run from before the update shows in every workspace, and an open panel doesn't redraw", async (t) => {
   const f = await folder(t);
   await f.run(null, "start", "Old run");
-  await f.run(null, "ticket", "add", "Ticket 01: Login", "--estimate", "30");
+  await f.run(null, "ticket", "add", "Ticket 01: Login");
   const before = plainFileVersion(await readFile(f.file, "utf8"), (await f.dashboard(A)).file);
 
   for (const workspace of [A, B, NOT_A_WORKSPACE_ID]) {
@@ -109,7 +109,7 @@ test("a run from before the update shows in every workspace, and an open panel d
 test("a workspace that carries on the old run takes it along", async (t) => {
   const f = await folder(t);
   await f.run(null, "start", "Old run");
-  await f.run(null, "ticket", "add", "Ticket 01: Login", "--estimate", "30");
+  await f.run(null, "ticket", "add", "Ticket 01: Login");
   assert.equal((await f.run(A, "ticket", "update", "T01", "--status", "done")).code, 0);
   assert.equal(await f.ticket(A, "T01"), "done");
   assert.equal(await f.title(B), "no dashboard", "B no longer shows A's run");
@@ -123,8 +123,8 @@ test("a workspace that carries on the old run takes it along", async (t) => {
 test("a workspace that starts fresh leaves an unfinished old run to the others", async (t) => {
   const f = await folder(t);
   await f.run(null, "start", "Old run");
-  await f.run(null, "ticket", "add", "Ticket 01: Login", "--estimate", "30");
-  await f.run(null, "ticket", "add", "Ticket 02: Logout", "--estimate", "30");
+  await f.run(null, "ticket", "add", "Ticket 01: Login");
+  await f.run(null, "ticket", "add", "Ticket 02: Logout");
   assert.equal((await f.run(A, "start", "New in A")).code, 0);
   assert.equal(await f.title(A), "New in A");
   assert.equal(await f.title(B), "Old run", "its agent may still be waiting on an answer");
@@ -157,8 +157,8 @@ test("ids count per workspace, and a change in one leaves the other's alone", as
   const f = await folder(t);
   await f.run(A, "start", "Run in A");
   await f.run(B, "start", "Run in B");
-  assert.match((await f.run(A, "ticket", "add", "Ticket 01: A", "--estimate", "30")).text, /^Added T01: Ticket 01: A/);
-  assert.match((await f.run(B, "ticket", "add", "Ticket 01: B", "--estimate", "30")).text, /^Added T01: Ticket 01: B/);
+  assert.match((await f.run(A, "ticket", "add", "Ticket 01: A")).text, /^Added T01: Ticket 01: A/);
+  assert.match((await f.run(B, "ticket", "add", "Ticket 01: B")).text, /^Added T01: Ticket 01: B/);
   await f.run(A, "ticket", "update", "T01", "--status", "done");
   assert.equal(await f.ticket(A, "T01"), "done");
   assert.equal(await f.ticket(B, "T01"), "not_started");
@@ -167,7 +167,7 @@ test("ids count per workspace, and a change in one leaves the other's alone", as
 test("a shell's update after a workspace carried the run on doesn't reach the workspace", async (t) => {
   const f = await folder(t);
   await f.run(null, "start", "Old run");
-  await f.run(null, "ticket", "add", "Ticket 01: Login", "--estimate", "30");
+  await f.run(null, "ticket", "add", "Ticket 01: Login");
   await f.run(A, "ticket", "update", "T01", "--status", "working");
   assert.equal((await f.run(null, "ticket", "update", "T01", "--status", "done")).code, 0);
   assert.equal(await f.ticket(A, "T01"), "working");
@@ -178,9 +178,7 @@ test("ten first commands at once in one workspace get ten ids", async (t) => {
   const f = await folder(t);
   await f.run(null, "start", "Old run");
   const results = await Promise.all(
-    Array.from({ length: 10 }, (_, index) =>
-      runCli(["ticket", "add", `Ticket ${index}`, "--estimate", "5"], { cwd: f.directory, out: () => {}, workspace: parseWorkspaceId(A) }),
-    ),
+    Array.from({ length: 10 }, (_, index) => runCli(["ticket", "add", `Ticket ${index}`], { cwd: f.directory, out: () => {}, workspace: parseWorkspaceId(A) })),
   );
   assert.deepEqual(results, Array(10).fill(0));
   const ids = (await f.dashboard(A)).dashboard.tickets.map((ticket) => ticket.id).toSorted();

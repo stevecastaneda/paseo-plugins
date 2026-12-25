@@ -39,14 +39,11 @@ export interface ProgressMessages {
   noActivity: string;
   noAnswers: string;
   noDeliverables: string;
-  workDoneShort: string;
-  workDoneLong: string;
+  workDone: string;
   stuck: string;
   waiting: string;
   possiblyStalled: string;
   paused: string;
-  workingSince: string;
-  startedWorking: string;
   flagged: string;
   questions: string;
   copyFailure: string;
@@ -77,7 +74,6 @@ export interface ProgressMessages {
   questionPosition: (total: number) => Around;
   previousQuestion: string;
   nextQuestion: string;
-  overdueAside: string;
   writeUp: string;
   timeline: string;
   untitledAgent: string;
@@ -174,13 +170,11 @@ export interface ProgressMessages {
   skippedLines: (count: number, file: string) => string;
   issueLine: (line: number, reason: string) => string;
   issueList: (items: string[], more: number) => string;
-  overdueUpdate: (duration: string) => string;
   blockedSince: (note: string | undefined, narrow: boolean) => string;
   doneCount: (count: number) => string;
   skippedCount: (count: number) => string;
   toggleFinished: (shown: boolean, label: string) => string;
   details: (id: string) => string;
-  stageStarted: (stage: string) => string;
   waitsFor: (title: string) => string;
   hasDeliverables: (count: number) => string;
   questionCount: (count: number) => string;
@@ -209,18 +203,12 @@ export interface ProgressMessages {
   waitingDetail: (id: string, title: string) => string;
   waitingForTicket: (id: string) => string;
   openItem: (title: string) => string;
-  workedEstimate: (worked: string, estimate: string) => string;
   // A job's own progress on its ticket: "16m left", "done around 4:10 PM".
-  timeLeft: (duration: string) => string;
-  doneAround: (time: string) => string;
-  dueNow: string;
-  dueAgo: (duration: string) => string;
   reportedProgress: (percent: string) => string;
   reportedAgo: (ago: string) => string;
   byTimeHint: (id: string, label: string) => string;
   openAgentChat: (title: string) => string;
   stageLabel: (stage: string) => string;
-  soFar: (duration: string) => string;
   opened: (title: string) => string;
   downloaded: (title: string) => string;
   copyItemPath: (title: string) => string;
@@ -248,10 +236,8 @@ export interface ProgressMessages {
   skillOutdated: (paths: string, skipped: string) => string;
   resetTo: (label: string) => string;
   ago: (duration: string) => string;
-  workDone: (done: string, total: string) => string;
   justNow: string;
   lessThanMinute: string;
-  zeroMinutes: string;
   minutes: (minutes: number) => string;
   hours: (hours: number) => string;
   hoursMinutes: (hours: number, minutes: number) => string;

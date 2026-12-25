@@ -13,7 +13,7 @@ export const ticketStatusSchema = z.enum(TICKET_STATUSES);
 export type TicketStatus = z.infer<typeof ticketStatusSchema>;
 
 const text = z.string().trim().min(1);
-const minutes = z.number().int().positive().max(100_000);
+// Files from before 1.24.0 also carry `estimateMin` and `eta`; z.object strips them.
 // `by` is the Paseo agent that wrote the event, absent when run outside Paseo.
 // An older plugin's z.object strips `ws` and reads every event as the folder's,
 // so the version stays 1.
@@ -51,7 +51,6 @@ export const eventSchema = z.discriminatedUnion("type", [
     type: z.literal("ticket.add"),
     id: text,
     title: text,
-    estimateMin: minutes,
     status: ticketStatusSchema.optional(),
     stage: text.optional(),
     // Another ticket in the run this one can't start until it's done.
@@ -64,7 +63,6 @@ export const eventSchema = z.discriminatedUnion("type", [
     type: z.literal("ticket.update"),
     id: text,
     title: text.optional(),
-    estimateMin: minutes.optional(),
     status: ticketStatusSchema.optional(),
     // The step inside the ticket, like "Build" or "Fixes". Empty clears it.
     stage: z.string().trim().optional(),
@@ -76,8 +74,6 @@ export const eventSchema = z.discriminatedUnion("type", [
     // How far the ticket's own work is, as a script or agent reports it, in
     // percent. Empty clears it. See PROGRESS_FIELDS.
     progress: z.union([z.number().min(0).max(100), z.literal("")]).optional(),
-    // When the work is expected to be done. Empty clears it.
-    eta: z.union([z.iso.datetime(), z.literal("")]).optional(),
     // A line about where the work is, like "Step 26000/36400". Empty clears it.
     detail: z.string().trim().optional(),
   }),
@@ -157,7 +153,7 @@ export type ProgressEventType = ProgressEvent["type"];
 // The ticket.update fields a running job reports, maybe every minute. They are
 // no change to the ticket's story, so they stay out of its history, and the
 // file keeps only the latest report (see `compactRepeated` in progress-file.ts).
-export const PROGRESS_FIELDS = ["progress", "eta", "detail"] as const;
+export const PROGRESS_FIELDS = ["progress", "detail"] as const;
 
 type TicketUpdate = Extract<ProgressEvent, { type: "ticket.update" }>;
 

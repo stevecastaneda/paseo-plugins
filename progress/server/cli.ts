@@ -9,13 +9,11 @@ import { DELIVERABLE_KINDS, PROGRESS_FIELDS, TICKET_STATUSES, type FileLink, typ
 import { QUESTION_MODE_RULES, type QuestionMode } from "../shared/question-modes.ts";
 import { appendProgress, InvalidEvent, readLatestRun, readProgress, type EventDraft } from "./progress-file.ts";
 import { outside, progressRoot } from "./paths.ts";
-import { installLauncher } from "./launcher.ts";
+import { defaultLauncherPath, installLauncher } from "./launcher.ts";
 import { saveRunCopy } from "./store.ts";
 import { readQuestionMode } from "./question-mode.ts";
 import { dashboardText } from "../shared/show.ts";
-import { formatEta, formatMinutes } from "../shared/format.ts";
 import { imageMimeType } from "../shared/attachments.ts";
-import { homedir } from "node:os";
 import { parseWorkspaceId, type WorkspaceId } from "../shared/workspace.ts";
 
 export interface CliOptions {
@@ -39,6 +37,9 @@ interface Command {
   usage: string;
   summary: string;
   options?: Record<string, { type: "string" | "boolean"; multiple?: boolean }>;
+  // Flags from before 1.24.0. They take a value and change nothing, so an agent
+  // still working from the old skill isn't refused.
+  retired?: string[];
   run(args: {
     positionals: string[];
     values: Record<string, string | boolean | Array<string | boolean> | undefined>;
@@ -46,7 +47,6 @@ interface Command {
     cwd: string;
     root: string;
     mode: QuestionMode;
-    now: Date;
   }): { event: EventDraft; message: string };
 }
 
@@ -59,13 +59,6 @@ function modeLine(mode: QuestionMode): string {
 function required(value: string | undefined, name: string): string {
   if (!value?.trim()) throw new UsageError(`Missing ${name}.`);
   return value.trim();
-}
-
-function minutesOption(value: unknown, name: string): number | undefined {
-  if (value === undefined) return undefined;
-  const number = Number(value);
-  if (!Number.isInteger(number) || number <= 0) throw new UsageError(`--${name} must be a whole number of minutes, like 90.`);
-  return number;
 }
 
 function statusOption(value: unknown) {
@@ -90,50 +83,6 @@ function percentOption(value: unknown): number | "" | undefined {
   return Math.round(percent * 10) / 10;
 }
 
-// When the work should be done, as an ISO time. "" clears it. Takes the time
-// left ("25m", "1h 20m", "90s"), a clock time on this computer ("16:10", the
-// next one to come), or an ISO date and time with its time zone.
-function etaOption(value: unknown, now: Date): string | undefined {
-  if (value === undefined) return undefined;
-  const raw = String(value).trim();
-  if (raw === "") return "";
-  const fail = () =>
-    new UsageError(`--eta must be the time left like 25m or 1h 20m, a clock time like 16:10, or an ISO time, got "${raw.slice(0, MAX_ETA_LENGTH)}".`);
-  // Longer is no ETA, and the time-left pattern backtracks on a long run of spaces.
-  if (raw.length > MAX_ETA_LENGTH) throw fail();
-  const at = etaMoment(raw, now);
-  if (at === null) throw fail();
-  // Also keeps the time in the range a Date can print (an invalid one is NaN, so not within).
-  if (!(Math.abs(at.getTime() - now.getTime()) <= MAX_ETA_MS)) throw new UsageError(`--eta must be within a year, got "${raw}".`);
-  return at.toISOString();
-}
-
-function etaMoment(raw: string, now: Date): Date | null {
-  const left = /^(?:(\d+)\s*h)?\s*(?:(\d+)\s*m(?:in)?)?\s*(?:(\d+)\s*s)?$/i.exec(raw);
-  if (left && (left[1] || left[2] || left[3])) {
-    const seconds = Number(left[1] ?? 0) * 3600 + Number(left[2] ?? 0) * 60 + Number(left[3] ?? 0);
-    return new Date(now.getTime() + seconds * 1000);
-  }
-  const clock = /^(\d{1,2}):(\d{2})$/.exec(raw);
-  if (clock) {
-    const [hours, minutes] = [Number(clock[1]), Number(clock[2])];
-    if (hours > 23 || minutes > 59) return null;
-    const at = new Date(now);
-    at.setHours(hours, minutes, 0, 0);
-    if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
-    return at;
-  }
-  // Only with a time zone, so the time can't mean another moment elsewhere.
-  const iso = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.exec(raw);
-  // Date.parse rolls a day past the month's end into the next month, like February 30 into March 2.
-  if (iso && !Number.isNaN(Date.parse(raw)) && Number(iso[3]) <= new Date(Date.UTC(Number(iso[1]), Number(iso[2]), 0)).getUTCDate()) {
-    return new Date(Date.parse(raw));
-  }
-  return null;
-}
-
-const MAX_ETA_LENGTH = 40;
-const MAX_ETA_MS = 365 * 24 * 3600 * 1000;
 const MAX_DETAIL_LENGTH = 200;
 
 // One line, so `show` can't print what looks like another ticket, and short.
@@ -255,10 +204,9 @@ function addedByOthersText(tickets: Ticket[], dashboard: Dashboard): string {
   ].join("\n");
 }
 
-function shown(key: string, value: unknown, now: Date) {
+function shown(key: string, value: unknown) {
   if (value === "" && (PROGRESS_FIELDS as readonly string[]).includes(key)) return "cleared";
   if (key === "progress") return `${value}%`;
-  if (key === "eta") return formatEta(String(value), now.getTime());
   return typeof value === "object" ? ((value as FileLink).path ?? (value as FileLink).url) : value;
 }
 
@@ -292,11 +240,11 @@ const commands: Record<string, Command> = {
     },
   },
   "ticket add": {
-    usage: `ticket add "<title>" --estimate <minutes> [--status <status>] [--stage <name>] [--waits-for <id>] [--source <path or http(s) URL>[=<label>]]`,
+    usage: `ticket add "<title>" [--status <status>] [--stage <name>] [--waits-for <id>] [--source <path or http(s) URL>[=<label>]]`,
     summary:
       "Add a ticket. Prints its id (T01, T02, ...). --stage names the step in progress when it starts as working, like Build. --waits-for names a ticket it can't start before; that is the order of work, not a blocker. --source is where the ticket is written up, like its spec file or issue link.",
+    retired: ["estimate"],
     options: {
-      estimate: { type: "string" },
       status: { type: "string" },
       stage: { type: "string" },
       "waits-for": { type: "string" },
@@ -305,33 +253,30 @@ const commands: Record<string, Command> = {
     run({ positionals, values, state, cwd, root }) {
       const waitsFor = values["waits-for"] === undefined ? undefined : existingTicket(state, stringOption(values["waits-for"])).id;
       const title = required(positionals[0], "ticket title");
-      const estimateMin = minutesOption(values.estimate, "estimate");
-      if (estimateMin === undefined) throw new UsageError("Missing --estimate <minutes>.");
       const source = values.source === undefined ? undefined : parseFile(String(values.source), cwd, root);
       const stage = stringOption(values.stage)?.trim() || undefined;
       const id = state.nextIds.ticket;
       return {
-        event: { type: "ticket.add", id, title, estimateMin, status: statusOption(values.status), stage, waitsFor, source },
-        message: `Added ${id}: ${title} (${formatMinutes(estimateMin)})${stage ? `, stage ${stage}` : ""}${waitsFor ? `, waits for ${waitsFor}` : ""}${source ? `, source ${source.path ?? source.url}` : ""}`,
+        event: { type: "ticket.add", id, title, status: statusOption(values.status), stage, waitsFor, source },
+        message: `Added ${id}: ${title}${stage ? `, stage ${stage}` : ""}${waitsFor ? `, waits for ${waitsFor}` : ""}${source ? `, source ${source.path ?? source.url}` : ""}`,
       };
     },
   },
   "ticket update": {
-    usage: `ticket update <id> [--status <status>] [--stage <name>] [--title <text>] [--estimate <minutes>] [--note <text>] [--waits-for <id>] [--source <path or http(s) URL>[=<label>]] [--progress <percent>] [--eta <time>] [--detail <text>]`,
-    summary: `Change a ticket. Statuses: ${TICKET_STATUSES.join(", ")}. --stage names the step in progress, like Build or Fixes ("" clears it). --waits-for names a ticket it can't start before ("" clears it); waiting is not stuck, so don't mark it blocked for that. --source is where the ticket is written up ("" clears it). For a long job that reports how far it is, like a training run: --progress is the percent done, like 73, or a count like 26000/36400; --eta is when it should be done, as the time left like 25m or 1h 20m, a clock time like 16:10, or an ISO time; --detail is one line about where it is, like "Step 26000/36400". "" clears each, and they go away once the ticket is done or skipped. Report as often as every minute: a report keeps the ticket from turning stuck, stays out of its history, and replaces the previous one while nothing else was recorded in between.`,
+    usage: `ticket update <id> [--status <status>] [--stage <name>] [--title <text>] [--note <text>] [--waits-for <id>] [--source <path or http(s) URL>[=<label>]] [--progress <percent>] [--detail <text>]`,
+    summary: `Change a ticket. Statuses: ${TICKET_STATUSES.join(", ")}. --stage names the step in progress, like Build or Fixes ("" clears it). --waits-for names a ticket it can't start before ("" clears it); waiting is not stuck, so don't mark it blocked for that. --source is where the ticket is written up ("" clears it). For a long job that reports how far it is, like a training run: --progress is the percent done, like 73, or a count like 26000/36400; --detail is one line about where it is, like "Step 26000/36400". "" clears each, and they go away once the ticket is done or skipped. Report as often as every minute: a report stays out of the ticket's history and replaces the previous one while nothing else was recorded in between.`,
+    retired: ["estimate", "eta"],
     options: {
       status: { type: "string" },
       stage: { type: "string" },
       title: { type: "string" },
-      estimate: { type: "string" },
       note: { type: "string" },
       "waits-for": { type: "string" },
       source: { type: "string" },
       progress: { type: "string" },
-      eta: { type: "string" },
       detail: { type: "string" },
     },
-    run({ positionals, values, state, cwd, root, now }) {
+    run({ positionals, values, state, cwd, root }) {
       const ticket = existingTicket(state, positionals[0]);
       const rawWaitsFor = values["waits-for"] === undefined ? undefined : String(values["waits-for"]).trim();
       const waitsFor = rawWaitsFor === undefined || rawWaitsFor === "" ? rawWaitsFor : existingTicket(state, rawWaitsFor).id;
@@ -346,24 +291,21 @@ const commands: Record<string, Command> = {
         type: "ticket.update" as const,
         id: ticket.id,
         title: stringOption(values.title),
-        estimateMin: minutesOption(values.estimate, "estimate"),
         status: statusOption(values.status),
         stage: stringOption(values.stage),
         note: stringOption(values.note),
         waitsFor,
         source: values.source === undefined ? undefined : String(values.source).trim() === "" ? ("" as const) : parseFile(String(values.source), cwd, root),
         progress: percentOption(values.progress),
-        eta: etaOption(values.eta, now),
         detail: detailOption(values.detail),
       };
       const changes = Object.entries(event).filter(([key, value]) => key !== "type" && key !== "id" && value !== undefined);
-      if (!changes.length)
-        throw new UsageError("Nothing to change. Pass --status, --stage, --title, --estimate, --note, --waits-for, --source, --progress, --eta, or --detail.");
+      if (!changes.length) throw new UsageError("Nothing to change. Pass --status, --stage, --title, --note, --waits-for, --source, --progress, or --detail.");
       const status = event.status ?? ticket.status;
       if (isSettled({ status }) && PROGRESS_FIELDS.some((field) => event[field] !== undefined && String(event[field]).trim() !== "")) {
         throw new UsageError(`${ticket.id} is ${status}. Progress shows only on a ticket that isn't done or skipped.`);
       }
-      return { event, message: `Updated ${ticket.id}: ${changes.map(([key, value]) => `${key} ${shown(key, value, now)}`).join(", ")}` };
+      return { event, message: `Updated ${ticket.id}: ${changes.map(([key, value]) => `${key} ${shown(key, value)}`).join(", ")}` };
     },
   },
   "ticket remove": {
@@ -563,7 +505,7 @@ const commands: Record<string, Command> = {
   "ticker set": {
     usage: `ticker set "<text>"`,
     summary:
-      'Show one line at the top saying what you are doing right now. Pass "" to hide it. A job\'s percent, time left and step belong on its ticket (ticket update --progress, --eta, --detail), not here, or the user sees them twice.',
+      'Show one line at the top saying what you are doing right now. Pass "" to hide it. A job\'s percent and step belong on its ticket (ticket update --progress, --detail), not here, or the user sees them twice.',
     run({ positionals }) {
       if (positionals[0]?.trim() === "") return clearTicker();
       const text = required(positionals[0], "ticker text");
@@ -620,8 +562,7 @@ function guessKind(target: string, isUrl: boolean, cwd: string): (typeof DELIVER
 
 const SHOW_SUMMARY = "Print the dashboard as text: what the user sees in the Progress panel.";
 const INSTALL_SUMMARY =
-  "Write the paseo-progress launcher (default ~/.local/bin/paseo-progress). It runs this command from whichever copy of the plugin Paseo is running.";
-const DEFAULT_LAUNCHER = "~/.local/bin/paseo-progress";
+  "Write the paseo-progress launcher at ~/.local/bin/paseo-progress. It runs this command from whichever copy of the plugin Paseo is running.";
 
 // The agent tools describe themselves with the summaries agents see in --help.
 export function commandSummary(name: string): string {
@@ -641,7 +582,7 @@ function help(): string {
     ...Object.values(commands).flatMap((command) => [`  ${command.usage}`, `      ${command.summary}`]),
     `  show`,
     `      ${SHOW_SUMMARY}`,
-    `  install-launcher [path]`,
+    `  install-launcher`,
     `      ${INSTALL_SUMMARY}`,
   ].join("\n");
 }
@@ -656,7 +597,7 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
   }
   if (first === "show" || first === "install-launcher") {
     if (argv.slice(1).includes("--help") || argv.slice(1).includes("-h")) {
-      out(first === "show" ? `Usage: ${USAGE_NAME} show\n\n${SHOW_SUMMARY}` : `Usage: ${USAGE_NAME} install-launcher [path]\n\n${INSTALL_SUMMARY}`);
+      out(first === "show" ? `Usage: ${USAGE_NAME} show\n\n${SHOW_SUMMARY}` : `Usage: ${USAGE_NAME} install-launcher\n\n${INSTALL_SUMMARY}`);
       return 0;
     }
     if (first === "show") {
@@ -666,7 +607,12 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
       out(`Worktree: ${at.root}\n${modeLine(await readQuestionMode())}\n\n${dashboardText(dashboard, now().getTime())}${added}`);
       return 0;
     }
-    const target = resolve(options.cwd, (argv[1] ?? DEFAULT_LAUNCHER).replace(/^~(?=$|\/)/, homedir()));
+    const target = defaultLauncherPath();
+    // An agent can run this, so a path it names could be a git hook or a program on the user's PATH.
+    if (argv.length > 1) {
+      out(`install-launcher takes no path. It always installs at ${target}.`);
+      return 1;
+    }
     out((await installLauncher(target)) ? `Installed the launcher at ${target}` : `The launcher at ${target} is already current`);
     return 0;
   }
@@ -677,6 +623,7 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
     return 1;
   }
   const rest = argv.slice(twoWord ? 2 : 1);
+  const retired = command.retired ?? [];
   if (rest.includes("--help") || rest.includes("-h")) {
     out(`Usage: ${USAGE_NAME} ${command.usage}\n\n${command.summary}`);
     return 0;
@@ -684,10 +631,16 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
   try {
     let parsed;
     try {
-      parsed = parseArgs({ args: rest, options: command.options ?? {}, allowPositionals: true, strict: true });
+      parsed = parseArgs({
+        args: rest,
+        options: { ...command.options, ...Object.fromEntries(retired.map((name) => [name, { type: "string" as const }])) },
+        allowPositionals: true,
+        strict: true,
+      });
     } catch (error) {
       throw new UsageError((error as Error).message);
     }
+    const ignored = retired.filter((name) => parsed.values[name] !== undefined).map((name) => `--${name}`);
     const root = progressRoot(options.cwd, options.agentCwd);
     const mode = await readQuestionMode();
     const message = await appendProgress(
@@ -705,14 +658,13 @@ export async function runCli(argv: string[], options: CliOptions): Promise<numbe
           cwd: options.cwd,
           root,
           mode,
-          now: now(),
         });
         const added = command === commands.start ? "" : addedByOthersText(addedByOthers(state.events, state.dashboard, options.agentId), state.dashboard);
         return { event: { ...event, by: options.agentId }, result: `${summary}${added}` };
       },
       (run) => saveRunCopy(root, run),
     );
-    out(message);
+    out(ignored.length ? `${message}\nIgnored ${ignored.join(" and ")}: Progress no longer tracks time, so leave it out.` : message);
     return 0;
   } catch (error) {
     if (error instanceof UsageError || error instanceof InvalidEvent) {

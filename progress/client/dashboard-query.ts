@@ -7,6 +7,12 @@ type FetchDashboard = (input: { workspaceId: string; workspaceDirectory: string;
 
 export const POLL_MS = 3_000;
 
+// A host before 1.24.0 also calls a ticket stuck once it passes its estimate.
+function withoutOverdue(result: DashboardResult): DashboardResult {
+  const stuck = result.dashboard.stuck.filter((item) => (item.kind as string) !== "overdue");
+  return stuck.length === result.dashboard.stuck.length ? result : { ...result, dashboard: { ...result.dashboard, stuck } };
+}
+
 // `previous` is what the cache already holds. Polls send its version, and an
 // "unchanged" reply keeps that same object, so nothing re-renders.
 export function dashboardQueryOptions(
@@ -22,7 +28,7 @@ export function dashboardQueryOptions(
     queryFn: async (): Promise<DashboardResult> => {
       const last = previous?.();
       const result = await fetchDashboard({ workspaceId, workspaceDirectory: directory!, ...(last ? { since: last.version } : {}) });
-      return "unchanged" in result && last ? last : (result as DashboardResult);
+      return "unchanged" in result && last ? last : withoutOverdue(result as DashboardResult);
     },
     enabled: Boolean(directory) && onScreen,
     staleTime: POLL_MS,

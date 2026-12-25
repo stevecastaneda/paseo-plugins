@@ -64,7 +64,7 @@ test("the panel polls only once the workspace directory is known and shares one 
   let calls = 0;
   const fetchDashboard = async (input: { workspaceDirectory: string }) => {
     calls++;
-    return { configured: false, dashboard: { run: null, tickets: [], workspaceDirectory: input.workspaceDirectory } };
+    return { configured: false, dashboard: { run: null, tickets: [], stuck: [], workspaceDirectory: input.workspaceDirectory } };
   };
   assert.equal(dashboardQueryOptions(fetchDashboard, "host", "w", null).enabled, false);
   const options = dashboardQueryOptions(fetchDashboard, "host", "w", "/w");
@@ -79,6 +79,13 @@ test("the panel polls only once the workspace directory is known and shares one 
   assert.equal((first.getCurrentResult().data as any)?.dashboard.workspaceDirectory, "/w");
   for (const stop of stops) stop();
   cache.clear();
+});
+
+test("a ticket only overdue on a host before 1.24.0 isn't stuck", async () => {
+  const { dashboardQueryOptions } = clientHarness(directory).load("client/dashboard-query.ts");
+  const stuck = [{ kind: "overdue" }, { kind: "blocked" }];
+  const { dashboard } = await dashboardQueryOptions(async () => ({ dashboard: { stuck } }), "host", "w", "/w").queryFn();
+  assert.deepEqual(JSON.parse(JSON.stringify(dashboard.stuck)), [{ kind: "blocked" }]);
 });
 
 test("a panel out of sight stops reading the dashboard", () => {

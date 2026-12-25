@@ -283,9 +283,7 @@ export function AttentionList({
             {stuck.map((item) => (
               <Text key={item.key} style={{ color: colors.foreground, fontSize: 12, lineHeight: 17 }}>
                 {item.title}
-                <Text style={{ color: colors.foregroundMuted }}>
-                  {item.kind === "overdue" ? m.overdueAside : item.kind === "blocked" ? m.blockedAside(item.note) : ""}
-                </Text>
+                <Text style={{ color: colors.foregroundMuted }}>{item.kind === "blocked" ? m.blockedAside(item.note) : ""}</Text>
               </Text>
             ))}
           </View>

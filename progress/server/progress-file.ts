@@ -76,8 +76,8 @@ const views = new WeakMap<ParsedFile, Map<WorkspaceId | null, Views>>();
 const dashboards = new WeakMap<View, { dashboard: Dashboard; from: number; until: number }>();
 
 // The dashboard at `now`, for the panel, the pills and `show`. Repeated reads
-// reuse the last one until the file changes or a stale or overdue time passes.
-// Stale and overdue checks use the daemon host's clock, the same clock the
+// reuse the last one until the file changes or the run turns stale.
+// The stale check uses the daemon host's clock, the same clock the
 // command stamps events with.
 export async function readProgress(at: DashboardAt, now = new Date()): Promise<ProgressRead> {
   const store = findStore(at.root);
@@ -86,7 +86,7 @@ export async function readProgress(at: DashboardAt, now = new Date()): Promise<P
   if (parsed === null) return { configured: false, dashboard: EMPTY_DASHBOARD, file };
   const { shown } = viewOf(parsed, at.workspace);
   let cached = dashboards.get(shown);
-  // A backwards clock jump must also re-evaluate stale/overdue state.
+  // A backwards clock jump must also re-evaluate the stale state.
   if (!cached || now.getTime() < cached.from || now.getTime() >= cached.until) {
     const { dashboard, validUntil } = reduceProgress(shown, now);
     cached = { dashboard, from: now.getTime(), until: validUntil };
