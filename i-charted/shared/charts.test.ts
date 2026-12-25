@@ -58,6 +58,7 @@ test("numbers a chart can't show honestly are refused", () => {
   refuses("line", table("| A | 4 |"), /two rows/);
   refuses("share", table("| A | 4 |", "| B | |"), /no number/);
   refuses("pie", table("| A | 4 |"), /isn’t a kind/);
+  refuses("constructor", table("| A | 4 |"), /isn’t a kind/);
   refuses("line", "", /header row/);
 });
 

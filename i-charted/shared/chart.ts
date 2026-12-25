@@ -17,7 +17,11 @@ export type ChartData = {
 const MOST_SERIES = 6;
 const MOST_PARTS = 6;
 const MOST_ROWS = 400;
-const ALSO_CALLED: Record<string, Kind> = { bar: "bars", area: "line", ranking: "rank" };
+const ALSO_CALLED = new Map<string, Kind>([
+  ["bar", "bars"],
+  ["area", "line"],
+  ["ranking", "rank"],
+]);
 
 function cellsOf(line: string): string[] {
   return line
@@ -56,7 +60,7 @@ export function readBlock(body: string): Block {
 
 /** Throws an Error whose message finishes "Couldn't draw this chart: ". */
 export function readChart(word: string, body: string): ChartData {
-  const kind = KINDS.find((one) => one === word) ?? ALSO_CALLED[word];
+  const kind = KINDS.find((one) => one === word) ?? ALSO_CALLED.get(word);
   if (!kind) throw new Error(`“${word}” isn’t a kind of chart. It takes ${KINDS.join(", ")}.`);
   const block = readBlock(body);
   const [head = [], ...rest] = block.table.map(cellsOf);
