@@ -38,7 +38,7 @@ interface Command {
   usage: string;
   summary: string;
   options?: Record<string, { type: "string" | "boolean"; multiple?: boolean }>;
-  // Flags from before 2.0.0. They take a value and change nothing, so an agent
+  // Flags from before 1.24.0. They take a value and change nothing, so an agent
   // still working from the old skill isn't refused.
   retired?: string[];
   run(args: {

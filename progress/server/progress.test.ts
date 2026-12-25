@@ -854,7 +854,7 @@ test("the dashboard turns stale exactly 15 minutes after the last event", async 
   assert.equal((await w.dashboard(26)).dashboard.stale, false, "a new event clears it");
 });
 
-// What versions before 2.0.0 wrote and asked for.
+// What versions before 1.24.0 wrote and asked for.
 test("estimates and ETAs in older files and commands are ignored", async (t) => {
   const w = await worktree(t);
   await w.run("start", "Run");

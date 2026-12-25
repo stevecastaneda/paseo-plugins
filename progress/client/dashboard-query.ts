@@ -7,7 +7,7 @@ type FetchDashboard = (input: { workspaceId: string; workspaceDirectory: string;
 
 export const POLL_MS = 3_000;
 
-// A host before 2.0.0 also calls a ticket stuck once it passes its estimate.
+// A host before 1.24.0 also calls a ticket stuck once it passes its estimate.
 function withoutOverdue(result: DashboardResult): DashboardResult {
   const stuck = result.dashboard.stuck.filter((item) => (item.kind as string) !== "overdue");
   return stuck.length === result.dashboard.stuck.length ? result : { ...result, dashboard: { ...result.dashboard, stuck } };

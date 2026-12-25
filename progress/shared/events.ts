@@ -13,7 +13,7 @@ export const ticketStatusSchema = z.enum(TICKET_STATUSES);
 export type TicketStatus = z.infer<typeof ticketStatusSchema>;
 
 const text = z.string().trim().min(1);
-// Files from before 2.0.0 also carry `estimateMin` and `eta`; z.object strips them.
+// Files from before 1.24.0 also carry `estimateMin` and `eta`; z.object strips them.
 // `by` is the Paseo agent that wrote the event, absent when run outside Paseo.
 // An older plugin's z.object strips `ws` and reads every event as the folder's,
 // so the version stays 1.

@@ -81,7 +81,7 @@ test("the panel polls only once the workspace directory is known and shares one 
   cache.clear();
 });
 
-test("a ticket only overdue on a host before 2.0.0 isn't stuck", async () => {
+test("a ticket only overdue on a host before 1.24.0 isn't stuck", async () => {
   const { dashboardQueryOptions } = clientHarness(directory).load("client/dashboard-query.ts");
   const stuck = [{ kind: "overdue" }, { kind: "blocked" }];
   const { dashboard } = await dashboardQueryOptions(async () => ({ dashboard: { stuck } }), "host", "w", "/w").queryFn();
