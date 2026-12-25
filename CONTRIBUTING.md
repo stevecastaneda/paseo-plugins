@@ -41,11 +41,13 @@ Each plugin versions itself in that directory's `package.json`. npm and the Pase
 
 Versions follow [semver](https://semver.org). Each plugin moves from 0.x to `1.0.0` at its next release. From then on:
 
-| The change                                                                                           | Bump          | Example            |
-| ---------------------------------------------------------------------------------------------------- | ------------- | ------------------ |
-| Breaks something for people already using the plugin: removes a feature or setting, moves saved data | First number  | `1.4.2` to `2.0.0` |
-| Adds a feature, or raises the minimum Paseo version                                                  | Middle number | `1.4.2` to `1.5.0` |
-| Fixes a bug, or changes only the README or store page                                                | Last number   | `1.4.2` to `1.4.3` |
+| The change                                                                     | Bump          | Example            |
+| ------------------------------------------------------------------------------ | ------------- | ------------------ |
+| Loses people's saved data, or makes them set something up again after updating | First number  | `1.4.2` to `2.0.0` |
+| Adds or removes a feature or setting, or raises the minimum Paseo version      | Middle number | `1.4.2` to `1.5.0` |
+| Fixes a bug, or changes only the README or store page                          | Last number   | `1.4.2` to `1.4.3` |
+
+Removing a feature takes the middle number because people use these plugins directly and no other code depends on them. If scripts or agents may still pass a removed command option, keep accepting it and ignore it.
 
 A raised minimum Paseo version breaks nothing for current users. A Paseo older than the new `requirements.paseo` refuses the update and keeps the installed version running.
 
