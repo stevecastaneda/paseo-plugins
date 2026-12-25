@@ -2124,6 +2124,12 @@ test("plain-text deliverables open in the default browser; pictures, video, audi
   assert.deepEqual(openCommand("/w/spec.md", "linux", null), ["xdg-open", ["/w/spec.md"]]);
 });
 
+test("Windows refuses to open a path with a comma, where Explorer could run the file named before it", () => {
+  assert.deepEqual(openCommand("C:\\w\\shot.png", "win32", null), ["explorer", ["C:\\w\\shot.png"]]);
+  assert.throws(() => openCommand("C:\\w\\run.bat,x.png", "win32", null), /comma/);
+  assert.deepEqual(openCommand("/w/a,b.png", "linux", null), ["xdg-open", ["/w/a,b.png"]], "other systems take the path as it is");
+});
+
 test("Install skill copies the skill for every agent, updates only its own copies, and never replaces another file", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "progress-skill-"));
   t.after(() => rm(home, { recursive: true, force: true }));

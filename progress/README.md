@@ -199,6 +199,7 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 - [Improved] **Progress no longer tracks time.** Estimates, time worked, time left and how long each stage took were often wrong, so they're gone from the panel, the ticket dialog and `show`. The panel now says "33% done", and every ticket counts the same toward that percent. A long job still reports its own percent.
 - [Improved] **Stuck means blocked.** A working ticket no longer turns stuck because it ran past an estimate. Only blocked tickets and blockers the agent flags do. The "possibly stale" warning still shows after 15 minutes with no update while no agent is running.
 - [Improved] **Agents don't write estimates.** The commands, tools and skill no longer ask for `--estimate` or `--eta`. An agent that still sends one isn't refused; the value is ignored. If you installed the skill as your own copy, copy it again. Copies made with **Install skill** update by themselves.
+- [Fixed] **Open on Windows refuses a path with a comma.** Windows Explorer can read a comma as the end of a file's path. A repo could use that to make **Open** on a picture run a different file. Preview and Copy still work for those files.
 
 ### 1.23.0
 

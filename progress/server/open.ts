@@ -27,7 +27,11 @@ export type Opener = (path: string) => Promise<void>;
 // Mac's default app for them is often an editor, or one that closes straight
 // away. The browser shows them as text.
 export function openCommand(path: string, platform: NodeJS.Platform, browser: string | null): [string, string[]] {
-  if (platform === "win32") return ["explorer", [path]];
+  if (platform === "win32") {
+    // Explorer splits its command line at commas, so "run.bat,x.png" could run run.bat.
+    if (path.includes(",")) throw new Error(`Windows can't safely open a path with a comma in it: ${path}`);
+    return ["explorer", [path]];
+  }
   if (platform !== "darwin") return ["xdg-open", [path]];
   const toBrowser = previewKind(path) === "text";
   return toBrowser ? ["open", ["-b", browser ?? "com.apple.Safari", path]] : ["open", [path]];
