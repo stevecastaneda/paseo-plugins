@@ -6,9 +6,10 @@ import { createScreen, fitLines, jsonBytes, looksBinary, type Screen } from "./s
 import { pickSpawner, type Proc, type Spawner } from "./proc.ts";
 import { shellCommand } from "./shells.ts";
 
+export type Publish = (agentId: string, row: RunRow) => Promise<void>;
+
 export interface RunsDeps {
-  // Rejects if the agent isn't loaded.
-  publish(agentId: string, row: RunRow): Promise<void>;
+  background?: Publish;
   now(): number;
   env: NodeJS.ProcessEnv;
   limits?: Partial<Limits>;
@@ -50,6 +51,7 @@ export interface RunRegistry {
 
 // Everything the registry knows about one run. Only this file reads or writes it.
 interface Run {
+  publish: Publish;
   readonly id: string;
   readonly agentId: string;
   readonly origin: "user" | "claude";
@@ -79,7 +81,6 @@ interface Run {
 
 interface Slot {
   rank: number;
-  pending: { row: RunRow; retry: boolean } | null;
   chain: Promise<void> | null;
 }
 
@@ -88,7 +89,7 @@ const MAX_SLOTS = 500;
 const PHASE_RANKS = Math.max(...Object.values(RANK)) + 1;
 const rankOf = (row: RunRow) => runNumberOf(row) * PHASE_RANKS + RANK[row.phase.kind];
 
-export function createRunRegistry(deps: RunsDeps): RunRegistry {
+export function createRunRegistry(deps: RunsDeps) {
   const limits: Limits = { ...LIMITS, ...deps.limits };
   const runs = new Map<string, Run>();
   const slots = new Map<string, Slot>();
@@ -116,42 +117,36 @@ export function createRunRegistry(deps: RunsDeps): RunRegistry {
 
   // ---- the one publish path ----
 
-  function publishRow(agentId: string, row: RunRow, retry: boolean): Promise<void> {
+  async function publishRow(publish: Publish, agentId: string, row: RunRow, retry: boolean): Promise<void> {
     const cardId = cardIdOf(row);
-    let slot = slots.get(cardId);
-    if (!slot) {
+    const slot: Slot = slots.get(cardId) ?? { rank: -1, chain: null };
+    if (!slots.has(cardId)) {
       pruneSlots();
-      slot = { rank: -1, pending: null, chain: null };
       slots.set(cardId, slot);
     }
-    const rank = rankOf(row);
-    if (rank < slot.rank) return Promise.resolve();
-    slot.rank = rank;
-    slot.pending = { row, retry };
-    if (!slot.chain) slot.chain = drain(agentId, slot);
-    return slot.chain;
-  }
-
-  async function drain(agentId: string, slot: Slot): Promise<void> {
-    let failure: unknown = null;
-    while (slot.pending) {
-      const { row, retry } = slot.pending;
-      slot.pending = null;
-      try {
-        await attempt(agentId, row, retry);
-      } catch (error) {
-        failure = error;
+    const write = async () => {
+      const rank = rankOf(row);
+      if (rank < slot.rank) {
+        if (row.phase.kind === "running") throw new Error("This command card is no longer current.");
+        return;
       }
+      await attempt(() => publish(agentId, row), retry);
+      slot.rank = rank;
+    };
+    const next = (slot.chain ?? Promise.resolve()).then(write, write);
+    slot.chain = next;
+    try {
+      await next;
+    } finally {
+      if (slot.chain === next) slot.chain = null;
     }
-    slot.chain = null;
-    if (failure) throw failure;
   }
 
-  async function attempt(agentId: string, row: RunRow, retry: boolean): Promise<void> {
+  async function attempt(write: () => Promise<void>, retry: boolean): Promise<void> {
     const delays = retry ? limits.publishRetryMs : [];
     for (let i = 0; ; i++) {
       try {
-        await deps.publish(agentId, row);
+        await write();
         return;
       } catch (error) {
         if (i >= delays.length || closed) throw error;
@@ -216,8 +211,8 @@ export function createRunRegistry(deps: RunsDeps): RunRegistry {
     return { ...row, output: { lines: fitLines(row.output.lines, budget), total: row.output.total } };
   }
 
-  function publishRun(run: Run, retry: boolean): Promise<void> {
-    return publishRow(run.agentId, fitRow(rowOf(run, limits.scrollbackLines)), retry);
+  function publishRun(run: Run, retry: boolean, publish = run.publish): Promise<void> {
+    return publishRow(publish, run.agentId, fitRow(rowOf(run, limits.scrollbackLines)), retry);
   }
 
   // ---- the state machine ----
@@ -338,7 +333,7 @@ export function createRunRegistry(deps: RunsDeps): RunRegistry {
     };
   }
 
-  return {
+  const forCaller = (publish: Publish): RunRegistry => ({
     async start(input) {
       const id = input.runId ?? newRunId();
       if (runs.has(id)) return { runId: id };
@@ -358,6 +353,7 @@ export function createRunRegistry(deps: RunsDeps): RunRegistry {
       const past = rerunOf ? [...(previous?.past ?? rerunOf.past ?? []), ...(last ? [last] : [])].slice(-limits.pastRuns) : [];
       const launchedAt = deps.now();
       const run: Run = {
+        publish,
         id,
         agentId: input.agentId,
         origin: input.origin,
@@ -390,11 +386,48 @@ export function createRunRegistry(deps: RunsDeps): RunRegistry {
         releaseCard();
         throw error;
       }
+      run.publish = deps.background ?? publish;
       if (run.phase.kind === "running") launch(run, spawner);
       evict();
       return { runId: id };
     },
 
+    markSent(runId) {
+      const at = deps.now();
+      const run = runs.get(runId);
+      if (run) {
+        run.sentAt = at;
+        bump(run);
+      }
+      const latest = run && isLatest(run) ? run : [...runs.values()].find((r) => isLatest(r) && r.past.some((p) => p.runId === runId));
+      if (!latest) return;
+      if (latest !== run) {
+        latest.past = latest.past.map((p) => (p.runId === runId ? { ...p, sentAt: at } : p));
+        bump(latest);
+      }
+      if (latest.phase.kind === "running" && !latest.proc) return;
+      publishRun(latest, true, publish).catch(() => undefined);
+    },
+
+    propose(agentId, row) {
+      if (runs.has(row.runId)) return Promise.resolve();
+      return publishRow(publish, agentId, row, true);
+    },
+
+    dismiss({ agentId, runId, command, cwd }) {
+      if (runs.has(runId)) return Promise.resolve();
+      return publishRow(
+        publish,
+        agentId,
+        { runId, rev: 1, origin: "claude", command, cwd, phase: { kind: "dismissed" }, output: { lines: [], total: 0 }, sentAt: null },
+        true,
+      );
+    },
+
+    ...shared,
+  });
+
+  const shared: Omit<RunRegistry, "start" | "markSent" | "propose" | "dismiss"> = {
     stop(runId, force) {
       const run = runs.get(runId);
       const proc = run?.proc;
@@ -454,35 +487,6 @@ export function createRunRegistry(deps: RunsDeps): RunRegistry {
         .map((run) => ({ agentId: run.agentId, row: rowOf(run, limits.scrollbackLines) }));
     },
 
-    markSent(runId) {
-      const at = deps.now();
-      const run = runs.get(runId);
-      if (run) {
-        run.sentAt = at;
-        bump(run);
-      }
-      if (run && isLatest(run)) return void publishRun(run, true).catch(() => undefined);
-      const latest = [...runs.values()].find((r) => isLatest(r) && r.past.some((p) => p.runId === runId));
-      if (!latest) return;
-      latest.past = latest.past.map((p) => (p.runId === runId ? { ...p, sentAt: at } : p));
-      bump(latest);
-      publishRun(latest, true).catch(() => undefined);
-    },
-
-    propose(agentId, row) {
-      if (runs.has(row.runId)) return Promise.resolve();
-      return publishRow(agentId, row, true);
-    },
-
-    dismiss({ agentId, runId, command, cwd }) {
-      if (runs.has(runId)) return Promise.resolve();
-      return publishRow(
-        agentId,
-        { runId, rev: 1, origin: "claude", command, cwd, phase: { kind: "dismissed" }, output: { lines: [], total: 0 }, sentAt: null },
-        true,
-      );
-    },
-
     async shutdown() {
       closed = true;
       const publishes: Promise<void>[] = [];
@@ -507,6 +511,8 @@ export function createRunRegistry(deps: RunsDeps): RunRegistry {
       timers.clear();
     },
   };
+
+  return { forCaller, ...shared };
 }
 
 function endedAt(run: Run): number {

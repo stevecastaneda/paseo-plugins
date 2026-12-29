@@ -75,9 +75,12 @@ const INLINE_SPAN = /(?<!`)`([^`\n]+)`(?!`)/g;
 const BANG = /^!\s+(\S[\s\S]*)$/;
 // `sh run` in a sentence names the block label agents are taught, not a command.
 const FENCE_INFO = /^(sh|bash|zsh|shell|console|powershell|pwsh|ps1)\s+run$/i;
-// Control characters other than tab and newline, marks that reorder text, and line separators
-// make a command look different from what runs, so a command holding one isn't offered.
-const HIDING = /[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
+// Title parsing trims Unicode whitespace the shell can treat as command text.
+const HIDING = /(?![ \t\n])[\u2800\ufffc\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}]/u;
+
+export function hasInvisibleCharacters(command: string): boolean {
+  return HIDING.test(command);
+}
 
 // Commands Claude handed over, in document order, deduplicated, at most four.
 //   "marked": fences whose info is `run` or a shell language plus the word `run`,
@@ -89,8 +92,9 @@ const HIDING = /[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
 export function scanProposals(text: string, mode: ScanMode, startsCommand: (word: string) => boolean = () => false): string[] {
   const found: string[] = [];
   const add = (raw: string) => {
+    if (hasInvisibleCharacters(raw)) return;
     const command = normalizeCommand(raw);
-    if (command && command.length <= LIMITS.commandChars && !HIDING.test(command) && !found.includes(command)) found.push(command);
+    if (command && command.length <= LIMITS.commandChars && !found.includes(command)) found.push(command);
   };
   let open: { fence: string; indent: number; lang: string; marked: boolean; body: string[] } | null = null;
   // PowerShell ends a line at a lone carriage return too, so every line ending becomes "\n"
