@@ -125,7 +125,10 @@ export function createRunRegistry(deps: RunsDeps): RunRegistry {
       slots.set(cardId, slot);
     }
     const rank = rankOf(row);
-    if (rank < slot.rank) return Promise.resolve();
+    if (rank < slot.rank) {
+      if (row.phase.kind === "running") return Promise.reject(new Error("This command card is no longer current."));
+      return Promise.resolve();
+    }
     slot.rank = rank;
     slot.pending = { row, retry };
     if (!slot.chain) slot.chain = drain(agentId, slot);

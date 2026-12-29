@@ -353,6 +353,9 @@ posixTest("proposals and dismissals go through the same publish path, and a stal
   assert.deepEqual(h.phases("p-aaaaaaaaaaaa"), ["proposed", "dismissed"]);
   const dismissed = h.rows("p-aaaaaaaaaaaa")[1];
   assert.equal(dismissed.command, "gh auth login");
+  await assert.rejects(run(h.registry, "echo stale", dir(), { runId: dismissed.runId, origin: "claude" }), /no longer current/);
+  assert.equal(h.registry.snapshot(dismissed.runId, 1), null);
+  assert.equal(h.card(dismissed.runId).phase.kind, "dismissed");
   // A card that became a run: the card's id is now a run, so another proposal or a dismiss is ignored.
   await h.registry.propose(AGENT, proposedRow("p-bbbbbbbbbbbb"));
   await ended(h.registry, await run(h.registry, "true", dir(), { runId: "p-bbbbbbbbbbbb", origin: "claude" }));
