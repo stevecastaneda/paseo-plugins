@@ -73,6 +73,16 @@ for (const durable of [true, false]) {
   });
 }
 
+test("concurrent starts cannot borrow another caller's permission to write", async (t) => {
+  const { run, shutdown } = harness(t, async () => {});
+  t.after(shutdown);
+  const denied = run(async () => {
+    throw new Error("Write denied");
+  });
+  const allowed = run(async () => {});
+  await Promise.all([assert.rejects(denied, /Write denied/), allowed]);
+});
+
 test("shutdown cannot create a card when the caller's first write fails", async (t) => {
   const background: string[] = [];
   const { run, shutdown } = harness(t, async ({ data }) => {

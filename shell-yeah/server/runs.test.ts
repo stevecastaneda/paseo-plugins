@@ -29,14 +29,13 @@ async function until(check: () => boolean, ms = 10_000): Promise<void> {
 function harness(opts: { limits?: Partial<Limits>; publish?: (row: RunRow) => Promise<void> | void; env?: NodeJS.ProcessEnv; terminal?: "auto" | "off" } = {}) {
   const published: RunRow[] = [];
   const registry = createRunRegistry({
-    publish: async (_agentId, row) => {
-      await opts.publish?.(row);
-      published.push(row);
-    },
     now: Date.now,
     env: opts.env ?? process.env,
     limits: opts.limits,
     terminal: opts.terminal,
+  }).forCaller(async (_agentId, row) => {
+    await opts.publish?.(row);
+    published.push(row);
   });
   const rows = (id: string) => published.filter((row) => row.runId === id);
   const card = (id: string) => published.filter((row) => cardIdOf(row) === id).at(-1)!;
@@ -345,6 +344,55 @@ function proposedRow(runId: string): RunRow {
   };
 }
 
+test("queued card writes keep their own agent", async (t) => {
+  const destinations: string[] = [];
+  const registry = createRunRegistry({ now: Date.now, env: process.env });
+  const caller = (name: string) =>
+    registry.forCaller(async (agentId) => {
+      destinations.push(name + ":" + agentId);
+    });
+  t.after(registry.shutdown);
+  const proposal = proposedRow("p-aaaaaaaaaaaa");
+  await Promise.all([caller("a").propose("first", proposal), caller("b").dismiss({ ...proposal, agentId: "second" })]);
+  assert.deepEqual(destinations, ["a:first", "b:second"]);
+});
+
+test("a failed dismissal leaves the proposal runnable", async (t) => {
+  const h = harness({
+    limits: { publishRetryMs: [] },
+    publish(row) {
+      if (row.phase.kind === "dismissed") throw new Error("Write denied");
+    },
+  });
+  t.after(h.registry.shutdown);
+  const row = proposedRow("p-aaaaaaaaaaaa");
+  await h.registry.propose(AGENT, row);
+  await assert.rejects(h.registry.dismiss({ ...row, agentId: AGENT }), /Write denied/);
+  await run(h.registry, "echo done", dir(), { runId: row.runId, origin: "claude" });
+  assert.equal((await ended(h.registry, row.runId)).phase.kind, "ok");
+});
+
+test("a send cannot replace a pending start's permission check", async (t) => {
+  const registry = createRunRegistry({ now: Date.now, env: process.env, limits: { publishRetryMs: [] } });
+  t.after(registry.shutdown);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const allowed = registry.forCaller(async (_agent, row) => {
+    if (row.phase.kind === "proposed") await gate;
+  });
+  const denied = registry.forCaller(async () => {
+    throw new Error("Write denied");
+  });
+  const row = proposedRow("p-aaaaaaaaaaaa");
+  const proposal = allowed.propose(AGENT, row);
+  const starting = run(denied, "echo done", dir(), { runId: row.runId, origin: "claude" });
+  await until(() => allowed.snapshot(row.runId, 1) !== null);
+  allowed.markSent(row.runId);
+  release();
+  await Promise.all([proposal, assert.rejects(starting, /Write denied/)]);
+  assert.equal(allowed.snapshot(row.runId, 1), null);
+});
+
 posixTest("proposals and dismissals go through the same publish path, and a stale proposal never overwrites a later state", async () => {
   const h = harness();
   await h.registry.propose(AGENT, proposedRow("p-aaaaaaaaaaaa"));
@@ -595,6 +643,22 @@ posixTest("after a restart, Rerun builds the card's history from the card itself
   const last = shown.past!.at(-1)!;
   assert.deepEqual([last.runId, last.phase.kind, last.output.lines, last.sentAt], ["gone-run", "interrupted", ["last words"], 7]);
   await h.registry.shutdown();
+});
+
+test("sending a past run cannot publish a rerun whose first write fails", async (t) => {
+  const registry = createRunRegistry({ now: Date.now, env: process.env });
+  t.after(registry.shutdown);
+  const writes: string[] = [];
+  const allowed = registry.forCaller(async (_agent, row) => {
+    writes.push(row.runId);
+  });
+  const previous: RunRow = { ...proposedRow("old-card"), cwd: dir(), command: "echo done", phase: { kind: "ok", startedAt: 0, endedAt: 1 } };
+  const denied = registry.forCaller(async () => {
+    allowed.markSent(previous.runId);
+    throw new Error("Write denied");
+  });
+  await assert.rejects(rerun(denied, previous), /Write denied/);
+  assert.deepEqual(writes, []);
 });
 
 posixTest("sending an earlier run records it in the card's history, and the card keeps showing the latest run", { timeout: 15_000 }, async () => {
