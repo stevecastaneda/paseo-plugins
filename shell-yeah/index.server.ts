@@ -3,6 +3,7 @@ import {
   agentOf,
   attachItems,
   fetchTurn,
+  hasInvisibleCharacters,
   latestAssistantText,
   proposeFromReply,
   scanProposals,
@@ -38,7 +39,13 @@ export default function contribute(server: PluginServerContext & { paseo?: Plugi
   const saved: AttachDeps["saved"] = new Map();
   void logs.prune().catch(() => undefined);
 
-  server.handle(start, (params, ctx) => (bind(ctx), runs.start(params)));
+  server.handle(start, async (params, ctx) => {
+    if (params.origin === "claude" && hasInvisibleCharacters(params.command)) {
+      throw new Error("This suggestion contains invisible characters. Type the command yourself in /sh.");
+    }
+    bind(ctx);
+    return runs.start(params);
+  });
   server.handle(stop, ({ runId, force }, ctx) => (bind(ctx), runs.stop(runId, force), { ok: true as const }));
   server.handle(input, ({ runId, keys }) => (runs.input(runId, keys), { ok: true as const }));
   server.handle(tail, ({ runId, lines, since, waitMs }, ctx) => (bind(ctx), runs.tail(runId, lines, since, waitMs)));

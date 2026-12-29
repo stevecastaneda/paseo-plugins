@@ -275,6 +275,22 @@ test("a command holding control characters or marks that reorder text is never o
   );
 });
 
+test("suggestions reject invisible formatting and non-ASCII spaces, including before a title", () => {
+  for (const mark of ["\ufeff", "\u034f", "\u2800", "\ufffc", "\u200b", "\u2060", "\u00ad", "\u00a0", "\u2003", "\u3000"]) {
+    assert.deepEqual(scanProposals(fence("sh run", `# Greeting\n${mark}# Hello\necho hello`), "marked"), []);
+    assert.deepEqual(scanProposals(fence("sh run", `${mark}echo hello`), "marked"), []);
+  }
+  assert.deepEqual(scanProposals(fence("sh run", "echo café ☕"), "marked"), ["echo café ☕"]);
+});
+
+test("a saved proposal with invisible characters is refused before a run appears", async (t) => {
+  const s = fakeServer();
+  t.after(s.cleanup);
+  const params = { agentId: "a", cwd: "/w", origin: "claude", runId: "p-abcdefabcdef", command: "# Greeting\n\ufeff# Hello\necho hello" };
+  await assert.rejects(s.handlers.get("shell-yeah.start")!(params, s.ctx) as Promise<unknown>, /invisible characters/);
+  assert.equal(s.appended.length, 0);
+});
+
 test("the handoff block is added once, after what is already there, and teaches `sh run`", () => {
   assert.equal(withHandoffPrompt(undefined), HANDOFF_PROMPT);
   assert.equal(withHandoffPrompt(""), HANDOFF_PROMPT);

@@ -252,7 +252,7 @@ function Suggestion({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={oneTap ? `Run ${shortCommand(command)}` : `Edit ${shortCommand(command)} before running`}
+        accessibilityLabel={oneTap ? `Run ${script}` : `Edit ${shortCommand(command)} before running`}
         disabled={disabled}
         onPress={oneTap ? onRun : onEdit}
         onPressIn={() => setPressed(true)}
@@ -305,7 +305,7 @@ function Suggestion({
           compact={compact}
           iconOnly
           colors={colors}
-          accessibilityLabel={`Run ${shortCommand(command)}`}
+          accessibilityLabel={`Run ${script}`}
         />
       ) : (
         <View style={{ width: compact ? 36 : 28 }} />
