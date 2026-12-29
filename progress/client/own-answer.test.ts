@@ -23,6 +23,36 @@ function AnimatedValue() {}
 
 const question = { id: "Q2", title: "Spacing", options: [], agentId: "a1", askedAt: "2026-11-25T12:00:00Z" };
 
+test("the dialog attributes the recorded choice and words to the agent", () => {
+  let messages: unknown;
+  const h = clientHarness(directory, {
+    react: { ...React, useContext: () => ({ locale: "en", messages }) },
+    "react-native": { Platform: { OS: "web" }, View: "View", Text: "Text" },
+    "@getpaseo/plugin/client/ui": { Markdown: "Markdown" },
+  });
+  messages = h.load("client/i18n.ts").messagesFor("en");
+  const { QuestionView } = h.load("client/questions.tsx");
+  const tree = all(
+    QuestionView({
+      colors: {},
+      now: Date.parse(question.askedAt),
+      question: {
+        ...question,
+        files: [],
+        options: [{ letter: "A", label: "Wider" }],
+        answer: { choice: "A", words: "I approve", at: question.askedAt },
+      },
+    }),
+  );
+  const text = tree
+    .filter((element) => element.type === "Text")
+    .flatMap((element) => element.props.children)
+    .filter((child) => typeof child === "string")
+    .join("");
+  assert.match(text, /Recorded by the agent.*I approve.*Recorded by the agent/);
+  assert.doesNotMatch(text, /Your answer|“I approve”/);
+});
+
 function field({
   platform = "web",
   agent = { workspaceId: "w" } as { workspaceId: string } | null,

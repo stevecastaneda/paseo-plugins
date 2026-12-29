@@ -56,7 +56,6 @@ export interface ProgressMessages {
   whenWorking: string;
   whenWorkingChoices: Record<WhenWorking, { label: string; hint: string }>;
   changedCourse: string;
-  answerRecorded: string;
   buildingWith: string;
   recommended: string;
   agentStopped: string;
@@ -66,7 +65,7 @@ export interface ProgressMessages {
   parenthetical: (text: string) => string;
   listSeparator: string;
   sentenceBreak: string;
-  yourAnswer: string;
+  recordedByAgent: string;
   asked: string;
   openProgress: string;
   needsYou: string;
@@ -91,6 +90,7 @@ export interface ProgressMessages {
   downloading: string;
   linkFailure: string;
   showLess: string;
+  preview: string;
   readMore: string;
   showFewer: string;
   seeWhatsNew: string;

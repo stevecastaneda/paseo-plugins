@@ -20,23 +20,34 @@ function renderPreview(
     window = { width: 1200, height: 800 },
     fullScreen = true,
     leftFullScreen = false,
-  }: { window?: Window; fullScreen?: boolean; leftFullScreen?: boolean } = {},
+    gallery = false,
+  }: { window?: Window; fullScreen?: boolean; leftFullScreen?: boolean; gallery?: boolean } = {},
 ): { preview: unknown; layer: Element | undefined; fullScreenCalls: boolean[] } {
   let messages: unknown;
-  const h = clientHarness(directory, {
-    react: {
-      ...React,
-      useState: (initial: unknown) => [initial, () => {}],
-      useRef: (current: unknown) => ({ current }),
-      useEffect: (effect: () => void) => effect(),
-      useMemo: (make: () => unknown) => make(),
-      useContext: () => ({ locale: "en", messages }),
+  const h = clientHarness(
+    directory,
+    {
+      react: {
+        ...React,
+        useState: (initial: unknown) => [initial, () => {}],
+        useRef: (current: unknown) => ({ current }),
+        useEffect: (effect: () => void) => effect(),
+        useMemo: (make: () => unknown) => make(),
+        useContext: () => ({ locale: "en", messages }),
+      },
+      "react-native": { Platform: { OS: "web" }, useWindowDimensions: () => window },
+      "@tanstack/react-query": {
+        useQueryClient: () => ({ prefetchQuery: () => assert.fail("an unselected gallery file was prefetched") }),
+        useQuery: ({ queryKey }: { queryKey: string[] }) => {
+          if (queryKey[1] === "preview") assert.equal(queryKey[4], "shot.png");
+          return { isPending: false, isPlaceholderData: false, ...query };
+        },
+      },
+      "@getpaseo/plugin/client": { useRpc: () => async () => ({}) },
+      "@getpaseo/plugin/client/ui": { Icon: () => null, ScrollView: () => null, useToast: () => ({}), copyText: async () => {} },
     },
-    "react-native": { Platform: { OS: "web" }, useWindowDimensions: () => window },
-    "@tanstack/react-query": { useQueryClient: () => ({}), useQuery: () => ({ isPending: false, isPlaceholderData: false, ...query }) },
-    "@getpaseo/plugin/client": { useRpc: () => async () => ({}) },
-    "@getpaseo/plugin/client/ui": { Icon: () => null, ScrollView: () => null, useToast: () => ({}), copyText: async () => {} },
-  });
+    { addEventListener() {}, removeEventListener() {} },
+  );
   messages = h.load("client/i18n.ts").messagesFor("en");
   const { PreviewContent } = h.load("client/preview.tsx");
   const shot = { ref: "shot", title: "Shot", path: "shot.png" };
@@ -44,6 +55,7 @@ function renderPreview(
   const preview = PreviewContent({
     colors: { surface0: "#000000", surface1: "#000000" },
     attachment: shot,
+    gallery: gallery ? { items: [shot, { ref: "other", title: "Notes", path: "credentials.json" }], onSelect() {} } : undefined,
     workspaceId: "w",
     workspaceDirectory: "/w",
     fullScreen,
@@ -60,6 +72,10 @@ function renderPreview(
 }
 
 const renderFullScreen = (query: Query) => renderPreview(query);
+
+test("opening a gallery image only requests the selected file", () => {
+  renderPreview({ data: image({ width: 1200, height: 800 }) }, { gallery: true });
+});
 
 function findElement(node: unknown, matches: (props: Record<string, any>) => boolean): Element | undefined {
   if (!node || typeof node !== "object") return undefined;

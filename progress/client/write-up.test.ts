@@ -17,24 +17,58 @@ function find(node: unknown, matches: (element: Element) => boolean): Element | 
 
 const Markdown = () => null;
 
-function renderWriteUp(data: unknown, path: string, all = false) {
+function writeUpHarness(data: unknown, all = false) {
   let messages: unknown;
+  let selected: string | undefined;
+  let enabled = false;
   const h = clientHarness(directory, {
-    react: { ...React, useState: () => [all, () => {}], useMemo: (make: () => unknown) => make(), useContext: () => ({ locale: "en", messages }) },
+    react: {
+      ...React,
+      useState: (initial: unknown) => (initial === undefined ? [selected, (value: string) => (selected = value)] : [all, () => {}]),
+      useMemo: (make: () => unknown) => make(),
+      useContext: () => ({ locale: "en", messages }),
+    },
     "react-native": { Platform: { OS: "web" }, View: "View", Text: "Text" },
-    "@tanstack/react-query": { useQuery: () => ({ data }) },
+    "@tanstack/react-query": {
+      useQuery: (query: { enabled: boolean }) => {
+        enabled = query.enabled;
+        return { data };
+      },
+    },
     "@getpaseo/plugin/client": { useRpc: () => async () => ({}) },
     "@getpaseo/plugin/client/ui": { Icon: () => null, Markdown },
   });
   messages = h.load("client/i18n.ts").messagesFor("en");
   const { WriteUp } = h.load("client/write-up.tsx");
-  const drawn = WriteUp({ colors: {}, source: { ref: "T01.source", title: path, path }, workspaceId: "w", workspaceDirectory: "/w", onOpen() {} });
-  return {
-    markdown: find(drawn, (element) => element.type === Markdown)?.props.children as string | undefined,
-    text: find(drawn, (element) => element.type === "Text" && element.props.selectable === true)?.props.children as string | undefined,
-    readMore: find(drawn, (element) => element.props?.label === "Read more" || element.props?.label === "Show less")?.props.label as string | undefined,
+  return (path: string) => {
+    const drawn = WriteUp({ colors: {}, source: { ref: "T01.source", title: "Spec", path }, workspaceId: "w", workspaceDirectory: "/w", onOpen() {} });
+    return {
+      enabled,
+      preview: find(drawn, (element) => element.props?.label === "Preview")?.props.onPress,
+      markdown: find(drawn, (element) => element.type === Markdown)?.props.children as string | undefined,
+      text: find(drawn, (element) => element.type === "Text" && element.props.selectable === true)?.props.children as string | undefined,
+      readMore: find(drawn, (element) => element.props?.label === "Read more" || element.props?.label === "Show less")?.props.label as string | undefined,
+    };
   };
 }
+
+function renderWriteUp(data: unknown, path: string, all = false) {
+  const render = writeUpHarness(data, all);
+  render(path).preview();
+  return render(path);
+}
+
+test("opening a ticket shows the file path without fetching it, even after a source change", () => {
+  const render = writeUpHarness({ kind: "text", text: "Cached contents" });
+  const initial = render("spec.txt");
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.text, "spec.txt");
+  initial.preview();
+  assert.equal(render("spec.txt").enabled, true);
+  const changed = render("credentials.json");
+  assert.equal(changed.enabled, false);
+  assert.equal(changed.text, "credentials.json");
+});
 
 const spec = "# Login\n\n## Goal\n\nSign in by email.\n\n```md\n# not a heading\n```\n\n" + "More detail. ".repeat(40);
 
