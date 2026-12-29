@@ -264,6 +264,16 @@ test("tools describe themselves with the command's help text", () => {
   assert.match(progressTools.find((tool) => tool.name === "progress_ticket_update")!.description, /Statuses: not_started, working, blocked, done, skipped\./);
 });
 
+test("the deliverable tool and agent prompt explain what registering a local file does", () => {
+  const deliverable = progressTools.find((tool) => tool.name === "progress_deliverable_add")!;
+  for (const text of [deliverable.description, PROGRESS_PROMPT]) {
+    assert.match(text, /path and metadata in the user's local Progress history/);
+    assert.match(text, /does not upload or publish the file or send its contents to an external service/);
+  }
+  assert.match(deliverable.description, /connected Paseo client can request a preview/);
+  assert.match(deliverable.description, /sandboxed preview/);
+});
+
 function paseo(mcp: { enabled?: boolean; injectIntoAgents: boolean }) {
   return { config: { get: async () => ({ requestId: "r", config: { mcp } }) } } as never;
 }

@@ -35,15 +35,19 @@ export function WriteUp({
   const { messages: m } = useProgressLanguage();
   const fetchPreview = useRpc(previewDeliverable);
   const readable = Boolean(source.path && previewKind(source.path) === "text");
+  // Opening a ticket doesn't select its agent-supplied file. A new path needs a new press.
+  const [selected, setSelected] = useState<string>();
+  const file = JSON.stringify([workspaceId, source.ref, source.path]);
+  const requested = readable && selected === file;
   // The same query as the preview dialog, so opening the file after reading here is instant.
   const preview = useQuery({
     queryKey: ["progress", "preview", workspaceId, source.ref, source.path],
     queryFn: () => fetchPreview({ workspaceId, workspaceDirectory, ref: source.ref }),
     staleTime: 30_000,
-    enabled: readable,
+    enabled: requested,
   });
   const [all, setAll] = useState(false);
-  const data = preview.data;
+  const data = requested ? preview.data : undefined;
   const parts = useMemo(() => {
     if (data?.kind === "markdown") {
       const excerpt = markdownExcerpt(data.markdown, EXCERPT_CHARS);
@@ -64,6 +68,25 @@ export function WriteUp({
   const shown = parts ? (all ? parts.whole : parts.excerpt) : "";
   const link = pageLinkRef(source);
   const muted = { color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 } as const;
+  if (readable && !requested) {
+    return (
+      <View style={{ gap: 12, padding: 14, borderRadius: 8, backgroundColor: colors.surface0 }}>
+        <Text selectable style={muted}>
+          {source.path}
+        </Text>
+        <TextButton
+          colors={colors}
+          icon="FileText"
+          label={m.preview}
+          accessibilityLabel={m.openItem(source.path!)}
+          onPress={() => {
+            setAll(false);
+            setSelected(file);
+          }}
+        />
+      </View>
+    );
+  }
   return (
     <View style={{ gap: 12, padding: 14, borderRadius: 8, backgroundColor: colors.surface0 }}>
       {shown.trim() ? (
@@ -77,7 +100,8 @@ export function WriteUp({
       ) : null}
       {all && parts?.truncated ? <Text style={muted}>{m.truncatedText}</Text> : null}
       {data?.kind === "outside" ? <OutsideNotice colors={colors} /> : null}
-      {preview.error ? <Text style={muted}>{m.readError(errorText(preview.error, m.unknownError))}</Text> : null}
+      {requested && preview.isPending ? <Text style={muted}>{m.loadingPreview}</Text> : null}
+      {requested && preview.error ? <Text style={muted}>{m.readError(errorText(preview.error, m.unknownError))}</Text> : null}
       {/* The file on the left, opening it whole; expanding in place on the right. */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <TextButton

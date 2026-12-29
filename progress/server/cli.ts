@@ -214,6 +214,9 @@ function clearTicker() {
   return { event: { type: "ticker.clear" as const }, message: "Ticker cleared" };
 }
 
+export const LOCAL_DELIVERABLE_NOTE =
+  "Registering a local file records only its path and metadata in the user's local Progress history. It does not upload or publish the file or send its contents to an external service.";
+
 const commands: Record<string, Command> = {
   start: {
     usage: `start "<title>" [--subtitle <text>] [--item-label <word>]`,
@@ -435,7 +438,14 @@ const commands: Record<string, Command> = {
   },
   "deliverable add": {
     usage: `deliverable add "<title>" <path or http(s) URL> [--ticket <id>] [--kind ${DELIVERABLE_KINDS.join("|")}]`,
-    summary: `Add something the user can review. Paths are relative to where you run the command. Prints its id (D1, D2, ...). An HTML deliverable opens in Paseo's sandboxed preview, which blocks everything from the web, so put its CSS in the page and embed images as data URIs. In the preview, storage APIs and navigator.clipboard throw an error. The alert, confirm, prompt and window.open calls and form submits do nothing. One syntax error stops a whole script.`,
+    summary: [
+      "Register a file, folder, or web link in the user's Paseo Progress sidebar.",
+      LOCAL_DELIVERABLE_NOTE,
+      "The user's connected Paseo client can request a preview of supported files in the worktree.",
+      "Paths are relative to where you run the command. Prints its id (D1, D2, ...).",
+      "An HTML deliverable opens in Paseo's sandboxed preview, which blocks everything from the web, so put its CSS in the page and embed images as data URIs.",
+      "In the preview, storage APIs and navigator.clipboard throw an error. The alert, confirm, prompt and window.open calls and form submits do nothing. One syntax error stops a whole script.",
+    ].join(" "),
     options: { ticket: { type: "string" }, kind: { type: "string" } },
     run({ positionals, values, state, cwd, root }) {
       const title = required(positionals[0], "deliverable title");

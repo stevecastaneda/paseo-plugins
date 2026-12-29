@@ -103,18 +103,9 @@ export function PreviewContent({
   const preview = useQuery({ ...previewQuery(attachment), placeholderData: (previous) => previous });
   const stepping = preview.isPlaceholderData;
   const loading = useQuery({ queryKey: loadingKey(attachment), queryFn: () => 0, enabled: false }).data;
-  // Load the next file in the direction of travel ahead of time, so stepping is
-  // instant without holding both neighbors in memory.
+  // Gallery paths can come from an agent. Only fetch the file the user selected.
   const items = gallery?.items ?? [];
   const index = items.findIndex((item) => item.ref === attachment.ref);
-  const lastIndex = useRef(index);
-  useEffect(() => {
-    if (index < 0 || items.length < 2) return;
-    const step = (lastIndex.current - index + items.length) % items.length === 1 ? -1 : 1;
-    lastIndex.current = index;
-    const next = items[(index + step + items.length) % items.length];
-    if (!isPieced(previewKind(next.path ?? ""))) void queryClient.prefetchQuery(previewQuery(next));
-  }, [attachment.ref, items.length]);
   // Previous and Next, wrapping at the ends. Left and right arrows do the same.
   const step = (offset: number) => gallery?.onSelect(items[(index + offset + items.length) % items.length]);
   const inGallery = index >= 0;
