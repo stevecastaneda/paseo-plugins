@@ -17,14 +17,16 @@ import { commandFinder } from "./server/shells.ts";
 import { attachSearch, dismiss, fullOutput, input, scan, send, start, stop, suggest, tail } from "./shared/rpc.ts";
 import { RUN_KIND, RUN_VERSION, cardIdOf } from "./shared/row.ts";
 
-export default function contribute(server: PluginServerContext) {
-  // `paseo` exists only inside handler and hook contexts; every one of them hands over the
-  // same object, so the first call remembers it for the process events that fire later.
-  let paseo: PluginHandlerContext["paseo"] | null = null;
-  const bind = (ctx: PluginHandlerContext) => (paseo = ctx.paseo);
+export default function contribute(server: PluginServerContext & { paseo?: PluginHandlerContext["paseo"] }) {
+  let caller: PluginHandlerContext["paseo"] | null = null;
+  const bind = (ctx: PluginHandlerContext) => (caller = ctx.paseo);
 
   const runs = createRunRegistry({
     publish: async (agentId, row) => {
+      // Paseo 0.23 closes the caller connection when the RPC returns, before the command exits.
+      const { phase } = row;
+      const exited = phase.kind === "ok" || phase.kind === "stopped" || (phase.kind === "failed" && phase.message === null);
+      const paseo = exited ? (server.paseo ?? caller) : caller;
       if (!paseo) throw new Error("Paseo isn't connected yet.");
       await paseo.agents.ref(agentId).timeline.append({ type: "plugin", id: cardIdOf(row), kind: RUN_KIND, version: RUN_VERSION, data: row });
     },
