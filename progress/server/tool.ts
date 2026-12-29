@@ -4,7 +4,7 @@ import { DELIVERABLE_KINDS, ticketStatusSchema } from "../shared/events.ts";
 import type { ToolsState } from "../shared/rpc.ts";
 import { PROGRESS_TOOL_NAMES, type ProgressToolName } from "../shared/tools.ts";
 import { parseWorkspaceId } from "../shared/workspace.ts";
-import { commandSummary, runCli } from "./cli.ts";
+import { commandSummary, LOCAL_DELIVERABLE_NOTE, runCli } from "./cli.ts";
 
 // defineAgentTool's typing for a tool named by its key in `tools`. Paseo
 // validates the input before execute.
@@ -223,7 +223,8 @@ export const PROGRESS_PROMPT = [
   "When a job takes more than about five steps or 30 minutes, or makes files for them to look at, keep it there with the progress_* tools:",
   "progress_start when the job begins, progress_ticker on each new step,",
   "progress_deliverable_add as each file is made, and progress_finish with a one-line outcome at the end.",
-  "Skip it for answers, lookups and small edits. If you were started for part of a larger job, follow that job's instructions on who keeps the panel.",
+  LOCAL_DELIVERABLE_NOTE,
+  "Skip Progress for answers, lookups and small edits. If you were started for part of a larger job, follow that job's instructions on who keeps the panel.",
 ].join(" ");
 
 export function attachProgressTools(server: PluginServerContext): void {

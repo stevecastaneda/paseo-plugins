@@ -194,6 +194,10 @@ The progress file, `progress.jsonl`, holds one JSON event per line, each with a 
 
 ## Changelog
 
+### 1.24.1
+
+- [Improved] **Agents know what happens when they add a local file.** The tool description and agent instructions now explain that Progress records the path and metadata in your local history without uploading or publishing the file. Your Paseo client requests the contents separately for preview.
+
 ### 1.24.0
 
 - [Improved] **Progress no longer tracks time.** Estimates, time worked, time left and how long each stage took were often wrong, so they're gone from the panel, the ticket dialog and `show`. The panel now says "33% done", and every ticket counts the same toward that percent. A long job still reports its own percent.
